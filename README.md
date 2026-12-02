@@ -10,7 +10,8 @@ the camera screen, and the reference overlay (system photo picker, preview, rece
 opacity, drag, pinch, rotate, reset, lock, hide, full-screen view), and professional
 controls shown only where the camera supports them (zoom, tap/long-press focus and AE/AF lock,
 exposure compensation, ISO, shutter, manual focus, white balance incl. Kelvin on Android 16,
-flash/torch, timer, grids, capture resolution). RAW/DNG is not implemented yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+flash/torch, timer, grids, capture resolution), optional RAW (DNG) capture, and an in-app
+view of PoseCam's photos. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
 [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Requirements
@@ -50,6 +51,7 @@ export ANDROID_SERIAL=<device-id>
 flutter drive --driver=test_driver/integration_test.dart --target=integration_test/camera_engine_test.dart -d <device-id>
 flutter drive --driver=test_driver/integration_test.dart --target=integration_test/app_flow_test.dart -d <device-id>
 flutter drive --driver=test_driver/integration_test.dart --target=integration_test/pro_controls_device_test.dart -d <device-id>
+flutter drive --driver=test_driver/integration_test.dart --target=integration_test/storage_device_test.dart -d <device-id>
 ```
 
 ## Release signing

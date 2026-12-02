@@ -39,6 +39,12 @@ class FakeCameraService implements CameraService {
   Completer<void>? settingsGate;
 
   final calls = <String>[];
+
+  /// RAW stream configured in the current session.
+  bool rawActive = false;
+
+  /// When set, DNG saving "fails" with this code (JPEG still saved).
+  String? rawError;
   bool? keptSettingsOnClose;
   final _events = StreamController<CameraEvent>.broadcast(sync: true);
   String? openCameraId;
@@ -72,8 +78,16 @@ class FakeCameraService implements CameraService {
   }
 
   @override
-  Future<CameraOpenInfo> open(String cameraId, {CaptureAspect aspect = CaptureAspect.ratio4x3, Size? stillSize}) async {
-    calls.add('open:$cameraId:${aspect.wire}${stillSize == null ? '' : ':${stillSize.width.toInt()}x${stillSize.height.toInt()}'}');
+  Future<CameraOpenInfo> open(
+    String cameraId, {
+    CaptureAspect aspect = CaptureAspect.ratio4x3,
+    Size? stillSize,
+    bool raw = false,
+  }) async {
+    calls.add('open:$cameraId:${aspect.wire}${stillSize == null ? '' : ':${stillSize.width.toInt()}x${stillSize.height.toInt()}'}'
+        '${raw ? ':raw' : ''}');
+    final supportsRaw = cameras.any((c) => c.id == cameraId && c.supportsRaw);
+    rawActive = raw && supportsRaw;
     if (openCameraId != null && openCameraId != cameraId) settings = const CameraSettings();
     if (openCameraId != null) emit(const CameraStateEvent('closed', null));
     emit(const CameraStateEvent('opening', null));
@@ -87,7 +101,7 @@ class FakeCameraService implements CameraService {
       throw error;
     }
     openCameraId = cameraId;
-    final info = openInfo(cameraId, aspect, settings: settings, stillSize: stillSize);
+    final info = openInfo(cameraId, aspect, settings: settings, stillSize: stillSize, raw: rawActive);
     emit(CameraStateEvent('previewing', info));
     return info;
   }
@@ -125,6 +139,11 @@ class FakeCameraService implements CameraService {
       sizeBytes: 5000000,
       jpegOrientation: 90,
       exifOrientation: 6,
+      rawUri: rawActive && rawError == null ? 'content://media/external/images/media/${_captureCount + 1000}' : null,
+      rawDisplayName: rawActive && rawError == null ? 'PoseCam_20261202_221530.dng' : null,
+      rawWidth: rawActive ? 4080 : null,
+      rawHeight: rawActive ? 3060 : null,
+      rawError: rawActive ? rawError : null,
     );
   }
 
@@ -178,12 +197,13 @@ class FakeCameraService implements CameraService {
   }
 
   static CameraOpenInfo openInfo(String cameraId, CaptureAspect aspect,
-          {CameraSettings settings = const CameraSettings(), Size? stillSize}) =>
+          {CameraSettings settings = const CameraSettings(), Size? stillSize, bool raw = false}) =>
       CameraOpenInfo(
         cameraId: cameraId,
         aspect: aspect,
         textureId: 1,
         settings: settings,
+        rawSize: raw ? const Size(4080, 3060) : null,
         previewSize: aspect == CaptureAspect.ratio16x9 ? const Size(1920, 1080) : const Size(1440, 1080),
         stillSize: stillSize ?? (aspect == CaptureAspect.ratio16x9 ? const Size(4080, 2296) : const Size(4080, 3060)),
         sensorOrientation: cameraId == '1' ? 270 : 90,
@@ -197,6 +217,7 @@ class FakeCameraService implements CameraService {
         'sensorOrientation': 90,
         'equivalentFocalLengthMm': 24.0,
         'hasFlash': true,
+        'supportsRaw': true,
         'supportsManualSensor': true,
         'supportsManualFocus': true,
         'supportsTapToFocus': true,

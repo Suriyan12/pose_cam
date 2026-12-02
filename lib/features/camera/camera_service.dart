@@ -38,10 +38,16 @@ class CameraService {
 
   /// Opens [cameraId]. [stillSize] selects an explicit capture resolution (sensor orientation);
   /// otherwise the largest size of [aspect] is used.
-  Future<CameraOpenInfo> open(String cameraId, {CaptureAspect aspect = CaptureAspect.ratio4x3, Size? stillSize}) async {
+  Future<CameraOpenInfo> open(
+    String cameraId, {
+    CaptureAspect aspect = CaptureAspect.ratio4x3,
+    Size? stillSize,
+    bool raw = false,
+  }) async {
     final m = await _invoke<Map<Object?, Object?>>('open', {
       'cameraId': cameraId,
       'aspect': aspect.wire,
+      'raw': raw,
       if (stillSize != null) 'stillWidth': stillSize.width.toInt(),
       if (stillSize != null) 'stillHeight': stillSize.height.toInt(),
     });

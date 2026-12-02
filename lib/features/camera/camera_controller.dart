@@ -15,8 +15,8 @@ import 'camera_state.dart';
 /// camera when the camera screen is covered by another route ([suspend]/[resume]) and when it
 /// is disposed.
 class CameraController extends ChangeNotifier {
-  CameraController(this._service, {CaptureAspect aspect = CaptureAspect.ratio4x3})
-      : _state = CameraState(aspect: aspect);
+  CameraController(this._service, {CaptureAspect aspect = CaptureAspect.ratio4x3, bool raw = false})
+      : _state = CameraState(aspect: aspect, raw: raw);
 
   final CameraService _service;
   CameraState _state;
@@ -120,6 +120,13 @@ class CameraController extends ChangeNotifier {
   Future<void> setStillSize(Size? size) async {
     if (_state.status == CameraStatus.capturing) return;
     _update(_state.copyWith(stillSize: size));
+    if (_state.cameraId != null) await _open();
+  }
+
+  /// Turns DNG capture on/off (reconfigures the session; ignored if the camera has no RAW).
+  Future<void> setRaw(bool enabled) async {
+    if (enabled == _state.raw || _state.status == CameraStatus.capturing) return;
+    _update(_state.copyWith(raw: enabled));
     if (_state.cameraId != null) await _open();
   }
 
@@ -230,7 +237,7 @@ class CameraController extends ChangeNotifier {
     final request = ++_openRequest;
     _update(_state.copyWith(status: CameraStatus.opening, error: null));
     try {
-      final info = await _service.open(cameraId, aspect: _state.aspect, stillSize: _state.stillSize);
+      final info = await _service.open(cameraId, aspect: _state.aspect, stillSize: _state.stillSize, raw: _state.raw);
       if (request != _openRequest || _disposed) return;
       _update(_state.copyWith(status: CameraStatus.ready, openInfo: info, settings: info.settings, exposure: null));
     } on CameraError catch (e) {
@@ -251,6 +258,7 @@ class CameraController extends ChangeNotifier {
     try {
       final result = await _service.capture();
       _update(_state.copyWith(lastCapture: result));
+      if (result.rawError != null) _notice('The photo was saved, but its RAW (DNG) file could not be saved.');
       return result;
     } on CameraError catch (e) {
       // Capture failures are transient: the engine restores the preview itself and reports it.

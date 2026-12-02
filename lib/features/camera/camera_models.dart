@@ -189,6 +189,7 @@ class CameraOpenInfo {
     required this.facing,
     required this.handlesCropAndRotation,
     this.settings = const CameraSettings(),
+    this.rawSize,
   });
 
   factory CameraOpenInfo.fromMap(Map<Object?, Object?> m) => CameraOpenInfo(
@@ -203,6 +204,9 @@ class CameraOpenInfo {
         settings: m['settings'] is Map
             ? CameraSettings.fromMap(m['settings'] as Map<Object?, Object?>)
             : const CameraSettings(),
+        rawSize: m['rawWidth'] is num && m['rawHeight'] is num
+            ? Size((m['rawWidth'] as num).toDouble(), (m['rawHeight'] as num).toDouble())
+            : null,
       );
 
   final String cameraId;
@@ -222,6 +226,9 @@ class CameraOpenInfo {
 
   /// Settings the engine applied when the camera opened.
   final CameraSettings settings;
+
+  /// RAW_SENSOR stream size when RAW capture is active in this session, else null.
+  final Size? rawSize;
 }
 
 /// Camera2 CONTROL_AWB_MODE values used by PoseCam.
@@ -362,6 +369,12 @@ class CaptureResult {
     required this.sizeBytes,
     required this.jpegOrientation,
     required this.exifOrientation,
+    this.rawUri,
+    this.rawDisplayName,
+    this.rawSizeBytes,
+    this.rawWidth,
+    this.rawHeight,
+    this.rawError,
   });
 
   factory CaptureResult.fromMap(Map<Object?, Object?> m) => CaptureResult(
@@ -372,6 +385,12 @@ class CaptureResult {
         sizeBytes: (m['sizeBytes'] as num).toInt(),
         jpegOrientation: (m['jpegOrientation'] as num?)?.toInt() ?? 0,
         exifOrientation: (m['exifOrientation'] as num?)?.toInt() ?? 0,
+        rawUri: m['rawUri'] as String?,
+        rawDisplayName: m['rawDisplayName'] as String?,
+        rawSizeBytes: (m['rawSizeBytes'] as num?)?.toInt(),
+        rawWidth: (m['rawWidth'] as num?)?.toInt(),
+        rawHeight: (m['rawHeight'] as num?)?.toInt(),
+        rawError: m['rawError'] as String?,
       );
 
   final String uri;
@@ -383,6 +402,16 @@ class CaptureResult {
   final int sizeBytes;
   final int jpegOrientation;
   final int exifOrientation;
+
+  /// DNG saved next to the JPEG when RAW capture is on.
+  final String? rawUri;
+  final String? rawDisplayName;
+  final int? rawSizeBytes;
+  final int? rawWidth;
+  final int? rawHeight;
+
+  /// Error code if the JPEG was saved but the DNG could not be.
+  final String? rawError;
 }
 
 /// Events pushed from the native engine.

@@ -36,14 +36,26 @@ class AppPreferences extends ChangeNotifier {
   final SharedPreferences? _prefs;
   GridType _grid = GridType.none;
   int _timerSeconds = 0;
+  bool _raw = false;
 
   GridType get grid => _grid;
   int get timerSeconds => _timerSeconds;
+
+  /// Save a DNG next to each JPEG (only offered on cameras with RAW support).
+  bool get raw => _raw;
+
+  set raw(bool value) {
+    if (value == _raw) return;
+    _raw = value;
+    _prefs?.setBool('raw', value);
+    notifyListeners();
+  }
 
   void _read() {
     _grid = GridType.fromName(_prefs?.getString('grid'));
     final t = _prefs?.getInt('timerSeconds') ?? 0;
     _timerSeconds = timerChoices.contains(t) ? t : 0;
+    _raw = _prefs?.getBool('raw') ?? false;
   }
 
   set grid(GridType value) {

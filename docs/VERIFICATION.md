@@ -170,3 +170,35 @@ applied settings returned by the engine, and the saved JPEGs), not through the r
 - `flutter test`: 99/99 passed
 - Kotlin JVM unit tests: 28/28 passed (CameraMath 16, CameraSettings 10, ReferenceImageStore 2)
 - `flutter drive`: `pro_controls_device_test` 12/12, `camera_engine_test` passed, `app_flow_test` passed (emulator-5554)
+
+---
+
+## Phase 6 — Gallery, storage and RAW/DNG (2026-12-03, emulator)
+
+| Feature | Status | Evidence |
+|---|---|---|
+| RAW + JPEG capture (optional, RAW-capable cameras only) | Tested | Device test: `PoseCam_20261203_014225.jpg` + `.dng` share a name; DNG 1920×1440 = RAW stream size; log `Capture complete 1920x1440 + RAW 1920x1440`, DNG written in 310 ms. |
+| DNG validity | Tested | Pulled DNG parsed on host: TIFF `II*`, DNGVersion 1.4, 16-bit CFA (Photometric 32803, RGGB), 1920×1440, BlackLevel 64 / WhiteLevel 1023, ColorMatrix1, Make/Model; **Orientation 8 = the JPEG's EXIF orientation**. |
+| RAW fallback | Implemented, not tested | If a session with RAW is rejected, retry JPEG-only and warn. Emulator accepted RAW on all tested configurations. |
+| RAW toggle hidden where unsupported | Tested | Widget test (camera without RAW shows no toggle); preference remembered. |
+| DNG failure keeps the JPEG | Tested (widget) | JPEG result returned with `rawError`; user told the DNG was not saved. |
+| Saved-photo confirmation with View | Tested | Snackbar "Saved to Pictures/PoseCam · W×H [+ DNG]" with View → system viewer (widget test); last-photo thumbnail in the camera opens the photo (widget test). |
+| PoseCam album (MediaStore) | Tested | Device test: list contains new JPEG + DNG with correct MIME (`image/x-adobe-dng`), dimensions and size; newest first. |
+| Thumbnails | Tested | Device test: `ContentResolver.loadThumbnail` returns JPEG bytes (FF D8). |
+| Delete (own photos, with confirmation) | Tested | Device test: delete removes the row from MediaStore; widget test: nothing deleted without confirmation. |
+| Photos from earlier installs | Limitation, handled | Without a media permission Android only lists photos created by the current install (seen on the emulator after test reinstalls). The gallery says so and offers "Open Gallery app" instead of requesting broad photo access. |
+| Unique filenames | Tested | Kotlin test (`_1`, `_2` within a second); device test: 3 rapid captures → 3 distinct names. |
+| Insufficient storage | Tested | Emulator filled to 31 MB free: engine refused before capturing ("31 MB free, about 53 MB needed"), app received `insufficientStorage`; filler removed afterwards. Write-time ENOSPC still mapped to the same error. |
+| JPEG/EXIF untouched | Tested (Phase 2/5) | Unchanged path: HAL bytes written as-is. |
+
+### Notes
+- On the first low-storage attempt the shutter tap did not register (no log at all); the repeat
+  attempt produced the result above.
+- Device-level test runs reinstall the app, which is why older photos disappear from PoseCam's own
+  list on the test emulator (see limitation above).
+
+### Automated test results
+- `flutter analyze`: no issues
+- `flutter test`: 108/108 passed
+- Kotlin JVM unit tests: 32/32 passed (adds MediaSaverTest)
+- `flutter drive`: `storage_device_test` 5/5, `pro_controls_device_test` 12/12, `camera_engine_test`, `app_flow_test` passed (emulator-5554)

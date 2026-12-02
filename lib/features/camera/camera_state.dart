@@ -45,6 +45,7 @@ class CameraState {
     this.exposure,
     this.stillSize,
     this.countdown,
+    this.raw = false,
   });
 
   final CameraStatus status;
@@ -77,6 +78,9 @@ class CameraState {
   /// Seconds left on the self-timer, null when no countdown is running.
   final int? countdown;
 
+  /// RAW (DNG) capture requested by the user. Active only if [CameraOpenInfo.rawSize] is set.
+  final bool raw;
+
   CameraInfo? get selectedCamera {
     for (final c in cameras) {
       if (c.id == cameraId) return c;
@@ -107,6 +111,7 @@ class CameraState {
     Object? exposure = _keep,
     Object? stillSize = _keep,
     Object? countdown = _keep,
+    bool? raw,
   }) =>
       CameraState(
         status: status ?? this.status,
@@ -122,6 +127,7 @@ class CameraState {
         exposure: identical(exposure, _keep) ? this.exposure : exposure as LiveExposure?,
         stillSize: identical(stillSize, _keep) ? this.stillSize : stillSize as Size?,
         countdown: identical(countdown, _keep) ? this.countdown : countdown as int?,
+        raw: raw ?? this.raw,
       );
 
   @override

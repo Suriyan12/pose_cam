@@ -1,7 +1,7 @@
 # PoseCam — Technical Plan & Architecture
 
-Status: Phase 5 complete (native Camera2 engine, camera screen, reference overlay,
-professional camera controls). This document is the living architecture
+Status: Phase 6 complete (native Camera2 engine, camera screen, reference overlay,
+professional controls, gallery/storage, RAW/DNG). This document is the living architecture
 reference; sections are updated as each phase lands. Test evidence: docs/VERIFICATION.md.
 
 ---
@@ -251,7 +251,7 @@ file contents.
 
 ## 6. Project structure
 
-Current (Phase 5). Files marked *planned* arrive in later phases.
+Current (Phase 6). Files marked *planned* arrive in later phases.
 
 ```
 android/app/src/main/kotlin/com/posecam/app/
@@ -267,7 +267,9 @@ android/app/src/main/kotlin/com/posecam/app/
     CameraSettings.kt        user settings + validation against capabilities (clamp / reject)
     CaptureRequestFactory.kt settings -> CaptureRequest keys (preview and still), AE strategy
   media/
-    MediaSaver.kt            MediaStore Pictures/PoseCam, IS_PENDING, unique names
+    MediaSaver.kt            MediaStore Pictures/PoseCam, IS_PENDING, streamed writes, unique names,
+                             free-space estimate
+    GalleryPlugin.kt         `posecam/gallery`: list own photos, thumbnails, system viewer, delete
     ReferenceImageStore.kt   picked image -> upright private copy (long edge <= 2560 px), recents
     ReferencePlugin.kt       `posecam/reference`: system photo picker, list/delete/touch recents
 android/app/src/test/.../CameraMathTest.kt
@@ -293,6 +295,9 @@ lib/
     overlay/overlay_controller.dart  overlay state + resolution-independent transform math
     overlay/reference_overlay.dart   overlay drawing, gesture layer, full-screen reference
     overlay/overlay_controls.dart    visibility / opacity / lock / reset / full-screen row
+  features/gallery/
+    gallery_service.dart            channel wrapper + GalleryItem
+    gallery_screen.dart             PoseCam album grid, MediaThumbnail
   features/reference/
     reference_service.dart          channel wrapper + ReferenceImage model
     reference_preview_screen.dart   preview before entering the camera
@@ -305,6 +310,22 @@ test_driver/integration_test.dart   host driver: grants CAMERA over adb, then ru
 (Android already has a `CameraManager` class, and the preview is one session output).
 `StillCapture.kt` is folded in too: the capture sequence shares the session's state machine
 and threading, and splitting it would mean sharing all of that mutable state across files.
+
+### Phase 6 implementation notes
+- **RAW/DNG.** With RAW enabled (user toggle, RAW-capable cameras only) the session adds a
+  RAW_SENSOR `ImageReader` at the largest RAW size; the still request targets JPEG and RAW. A
+  capture completes when the JPEG, the RAW image and the still's `TotalCaptureResult` have all
+  arrived; the DNG is written by `DngCreator(characteristics, result)` directly into the
+  MediaStore stream with the JPEG's orientation, on an IO coroutine. A DNG failure never loses
+  the JPEG. A rejected RAW session falls back to JPEG-only with a warning.
+- **Storage.** Before a capture starts, free space on the shared volume is compared with a
+  worst-case estimate (≈1 B/px JPEG + 2 B/px DNG + 50 MB reserve); not enough space fails fast
+  with `insufficientStorage`. Write-time ENOSPC is mapped to the same error, and the pending row
+  is deleted on any failure.
+- **Gallery without permissions.** PoseCam lists only MediaStore rows it created (Android 10+
+  allows this without READ_MEDIA_IMAGES). Thumbnails come from `loadThumbnail` (no full decode
+  in Dart); viewing hands the content URI to the system viewer with a read grant. Photos from
+  an earlier install are not listable; the gallery explains this and opens the system Gallery.
 
 ### Phase 5 implementation notes
 - **One request builder.** `CaptureRequestFactory.apply` sets zoom, AE, AF, AWB, flash, OIS for
@@ -338,7 +359,7 @@ and threading, and splitting it would mean sharing all of that mutable state acr
 - **No popups over the camera.** Pro and settings panels are in-screen; the route observer
   only counts page routes, so menus and dialogs never release the camera.
 - **Not implemented:** ultra-high-resolution sensor pixel mode (`SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION`,
-  e.g. full 50/200 MP on quad-Bayer sensors); RAW/DNG arrives in Phase 6.
+  e.g. full 50/200 MP on quad-Bayer sensors).
 
 ### Phase 4 implementation notes
 - **Front camera is unmirrored** (product decision, 2026-12-03): the preview shows exactly what

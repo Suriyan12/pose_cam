@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../camera/camera_screen.dart';
 import '../camera/camera_service.dart';
+import '../gallery/gallery_screen.dart';
 import '../reference/reference_preview_screen.dart';
 import '../reference/reference_service.dart';
 
@@ -39,10 +40,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _showError(String message) =>
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(message)));
+  void _showError(String message) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _pick() async {
     if (_picking) return;
@@ -60,9 +60,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _previewAndShoot(ReferenceImage ref) async {
-    final confirmed = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => ReferencePreviewScreen(reference: ref)),
-    );
+    final confirmed = await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute(builder: (_) => ReferencePreviewScreen(reference: ref)));
     if (confirmed != true || !mounted) return;
     try {
       await _references.markUsed(ref);
@@ -74,7 +74,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openCamera(ReferenceImage? ref) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CameraScreen(reference: ref, service: widget.cameraService)));
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CameraScreen(reference: ref, service: widget.cameraService),
+      ),
+    );
     await _loadRecent();
   }
 
@@ -83,10 +87,16 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Remove reference?'),
-        content: const Text('It is removed from PoseCam’s recent list. The original photo in your gallery is not affected.'),
+        content: const Text(
+          'It is removed from PoseCam’s recent list. The original photo in your gallery is not affected.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(key: const Key('confirmDelete'), onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
+          TextButton(
+            key: const Key('confirmDelete'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
         ],
       ),
     );
@@ -118,6 +128,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 'match the pose and framing, and capture at full sensor quality.',
                 style: text.bodyLarge?.copyWith(color: PoseCamColors.secondary, height: 1.4),
               ),
+              const SizedBox(height: 16),
+              TextButton.icon(
+                key: const Key('openGallery'),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: PoseCamColors.primary),
+                onPressed: () =>
+                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const GalleryScreen())),
+                icon: const Icon(Icons.photo_library_outlined, size: 18),
+                label: const Text('Your PoseCam photos'),
+              ),
               const Spacer(),
               if (_recent.isNotEmpty) ...[
                 Text('Recent references', style: text.labelLarge?.copyWith(color: PoseCamColors.secondary)),
@@ -143,7 +162,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             height: 96,
                             fit: BoxFit.cover,
                             cacheHeight: 288, // decode small thumbnails only
-                            errorBuilder: (_, _, _) => const ColoredBox(color: PoseCamColors.surface, child: SizedBox(width: 72)),
+                            errorBuilder: (_, _, _) =>
+                                const ColoredBox(color: PoseCamColors.surface, child: SizedBox(width: 72)),
                           ),
                         ),
                       );

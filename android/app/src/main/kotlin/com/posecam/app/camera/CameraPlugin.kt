@@ -36,7 +36,7 @@ class CameraPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val context = binding.applicationContext
-        engine = CameraEngine(context, binding.textureRegistry, MediaSaver(context.contentResolver)) { event ->
+        engine = CameraEngine(context, binding.textureRegistry, MediaSaver(context.contentResolver, context.getExternalFilesDir(null))) { event ->
             eventSink?.success(event)
         }
         methods = MethodChannel(binding.binaryMessenger, "posecam/camera").also { it.setMethodCallHandler(this) }
@@ -114,7 +114,8 @@ class CameraPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
                     val w = call.argument<Number>("stillWidth")?.toInt()
                     val h = call.argument<Number>("stillHeight")?.toInt()
                     val still = if (w != null && h != null) Dim(w, h) else null
-                    engine.open(CameraEngine.OpenConfig(cameraId, aspect, still)) { it.reply(result) }
+                    val raw = call.argument<Boolean>("raw") == true
+                    engine.open(CameraEngine.OpenConfig(cameraId, aspect, still, raw)) { it.reply(result) }
                 }
                 "updateSettings" -> {
                     @Suppress("UNCHECKED_CAST")

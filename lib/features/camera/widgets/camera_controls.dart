@@ -492,6 +492,21 @@ class CameraSettingsPanel extends StatelessWidget {
                   onTap: () => prefs.grid = g,
                 ),
             ]),
+            if (cam != null && cam.supportsRaw)
+              _row('RAW', [
+                _Pill(
+                  key: const Key('rawOff'),
+                  label: 'JPEG',
+                  selected: !state.raw,
+                  onTap: state.canReconfigure ? () => _setRaw(false) : null,
+                ),
+                _Pill(
+                  key: const Key('rawOn'),
+                  label: 'JPEG + DNG',
+                  selected: state.raw,
+                  onTap: state.canReconfigure ? () => _setRaw(true) : null,
+                ),
+              ]),
             if (cam != null)
               _row('Resolution', [
                 for (final (size, hr) in resolutionChoices(cam, state.aspect))
@@ -506,6 +521,11 @@ class CameraSettingsPanel extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  void _setRaw(bool on) {
+    prefs.raw = on;
+    controller.setRaw(on);
   }
 
   Widget _row(String title, List<Widget> children) => SizedBox(

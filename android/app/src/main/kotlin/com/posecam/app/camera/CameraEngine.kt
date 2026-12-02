@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.DngCreator
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
@@ -16,6 +18,7 @@ import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
+import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
@@ -55,7 +58,13 @@ class CameraEngine(
     }
 
     /** [stillSize] = explicit capture resolution (from jpegSizes or jpegHighResolutionSizes). */
-    data class OpenConfig(val cameraId: String, val aspect: CaptureAspect, val stillSize: Dim? = null)
+    data class OpenConfig(
+        val cameraId: String,
+        val aspect: CaptureAspect,
+        val stillSize: Dim? = null,
+        /** Also capture RAW_SENSOR and save a DNG next to each JPEG (if the camera supports it). */
+        val raw: Boolean = false,
+    )
 
     private data class SessionPlan(
         val config: OpenConfig,
@@ -63,6 +72,9 @@ class CameraEngine(
         val previewSize: Dim,
         val stillSize: Dim,
         val surface: Surface,
+        val characteristics: CameraCharacteristics,
+        /** Largest RAW_SENSOR size when RAW capture is enabled and supported. */
+        val rawSize: Dim? = null,
     )
 
     private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -86,6 +98,7 @@ class CameraEngine(
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var jpegReader: ImageReader? = null
+    private var rawReader: ImageReader? = null
     private var plan: SessionPlan? = null
     private var previewBuilder: CaptureRequest.Builder? = null
     private var pendingOpen: ((Result<Map<String, Any?>>) -> Unit)? = null
@@ -241,9 +254,15 @@ class CameraEngine(
             ?: throw CameraException(CameraErrorCode.SESSION_CONFIGURATION, "Camera ${config.cameraId} reports no JPEG output sizes")
         val preview = CameraMath.selectPreviewSize(caps.previewSizes, still)
             ?: throw CameraException(CameraErrorCode.SESSION_CONFIGURATION, "Camera ${config.cameraId} reports no preview sizes")
+        val characteristics = try {
+            cameraManager.getCameraCharacteristics(config.cameraId)
+        } catch (e: CameraAccessException) {
+            throw e.toCameraException()
+        }
+        val raw = if (config.raw && caps.supportsRaw) caps.rawSizes.maxByOrNull { it.area } else null
         val producer = ensureSurfaceProducer()
         producer.setSize(preview.width, preview.height)
-        return SessionPlan(config, caps, preview, still, producer.surface)
+        return SessionPlan(config, caps, preview, still, producer.surface, characteristics, raw)
     }
 
     private fun ensureSurfaceProducer(): TextureRegistry.SurfaceProducer {
@@ -323,8 +342,19 @@ class CameraEngine(
         val reader = ImageReader.newInstance(sessionPlan.stillSize.width, sessionPlan.stillSize.height, ImageFormat.JPEG, 2)
         reader.setOnImageAvailableListener({ onJpegAvailable(gen, it) }, cameraHandler)
         jpegReader = reader
+        val raw = sessionPlan.rawSize?.let { size ->
+            // 3 buffers: one being written to a DNG in the background while the next shot arrives.
+            ImageReader.newInstance(size.width, size.height, ImageFormat.RAW_SENSOR, 3).also {
+                it.setOnImageAvailableListener({ r -> onRawAvailable(gen, r) }, cameraHandler)
+            }
+        }
+        rawReader = raw
 
-        val outputs = listOf(OutputConfiguration(sessionPlan.surface), OutputConfiguration(reader.surface))
+        val outputs = listOfNotNull(
+            OutputConfiguration(sessionPlan.surface),
+            OutputConfiguration(reader.surface),
+            raw?.let { OutputConfiguration(it.surface) },
+        )
         val sessionConfig = SessionConfiguration(
             SessionConfiguration.SESSION_REGULAR, outputs, cameraExecutor,
             object : CameraCaptureSession.StateCallback() {
@@ -353,6 +383,19 @@ class CameraEngine(
                 override fun onConfigureFailed(s: CameraCaptureSession) {
                     if (gen != generation) return
                     val caps = sessionPlan.caps
+                    if (sessionPlan.rawSize != null) {
+                        Log.w(TAG, "Session with RAW ${sessionPlan.rawSize} rejected; retrying JPEG only")
+                        sendEvent(mapOf(
+                            "event" to "warning", "code" to "rawFallback",
+                            "message" to "RAW capture is not supported with this resolution on this camera; saving JPEG only.",
+                        ))
+                        jpegReader?.close(); jpegReader = null
+                        rawReader?.close(); rawReader = null
+                        val retry = sessionPlan.copy(rawSize = null)
+                        plan = retry
+                        createSession(gen, camera, retry)
+                        return
+                    }
                     val fallback = CameraMath.selectStillSize(caps.jpegSizes, sessionPlan.config.aspect)
                     if (sessionPlan.stillSize !in caps.jpegSizes && fallback != null) {
                         // High-resolution sizes are outside the guaranteed stream combinations.
@@ -499,6 +542,8 @@ class CameraEngine(
         device = null
         jpegReader?.close()
         jpegReader = null
+        rawReader?.close()
+        rawReader = null
         previewBuilder = null
         plan = null
         if (hadSomething) {
@@ -540,6 +585,21 @@ class CameraEngine(
         /** Auto exposure without lock: precapture if AE has not converged. */
         var allowPrecapture = false
 
+        var wantsRaw = false
+        var jpegBytes: ByteArray? = null
+        var jpegWidth = 0
+        var jpegHeight = 0
+        var rawImage: Image? = null
+        var stillResult: TotalCaptureResult? = null
+
+        val complete: Boolean
+            get() = jpegBytes != null && (!wantsRaw || (rawImage != null && stillResult != null))
+
+        fun releaseRaw() {
+            rawImage?.close()
+            rawImage = null
+        }
+
         fun enter(next: Step) {
             step = next
             stepStartedMs = SystemClock.elapsedRealtime()
@@ -558,6 +618,14 @@ class CameraEngine(
             mainHandler.post { callback(Result.failure(CameraException(CameraErrorCode.INVALID_STATE, msg))) }
             return
         }
+        val required = MediaSaver.requiredBytes(sessionPlan.stillSize.area, sessionPlan.rawSize?.area)
+        val available = mediaSaver.availableBytes()
+        if (!MediaSaver.hasRoom(available, required)) {
+            val msg = "Not enough storage: ${(available ?: 0) / 1_000_000} MB free, about ${required / 1_000_000} MB needed"
+            Log.w(TAG, msg)
+            mainHandler.post { callback(Result.failure(CameraException(CameraErrorCode.INSUFFICIENT_STORAGE, msg))) }
+            return
+        }
         val gen = generation
         val jpegOrientation = CameraMath.jpegOrientation(sessionPlan.caps.sensorOrientation, deviceDegrees, sessionPlan.caps.frontFacing)
         val watchdog = Runnable {
@@ -568,6 +636,7 @@ class CameraEngine(
             }
         }
         val pending = PendingCapture(gen, jpegOrientation, callback, watchdog)
+        pending.wantsRaw = rawReader != null
         capture = pending
         state = State.CAPTURING
         emitState()
@@ -667,8 +736,10 @@ class CameraEngine(
         val sessionPlan = plan ?: throw IllegalStateException("No session plan")
         pending.enter(Step.CAPTURING_STILL)
         val caps = sessionPlan.caps
+        val raw = rawReader
         val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
             addTarget(reader.surface)
+            if (pending.wantsRaw && raw != null) addTarget(raw.surface)
             // Same zoom/exposure/focus/WB/flash as the preview the user composed with.
             CaptureRequestFactory.apply(this, settings, caps, derived, sessionPlan.previewSize)
             set(CaptureRequest.JPEG_ORIENTATION, pending.jpegOrientation)
@@ -682,6 +753,12 @@ class CameraEngine(
             }
         }
         s.capture(request.build(), object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+                if (capture !== pending) return
+                pending.stillResult = result
+                tryFinishCapture(pending)
+            }
+
             override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: CaptureFailure) {
                 val current = capture ?: return
                 if (current !== pending) return
@@ -696,43 +773,72 @@ class CameraEngine(
         val image = try {
             reader.acquireNextImage()
         } catch (e: IllegalStateException) {
-            Log.w(TAG, "acquireNextImage failed", e)
+            Log.w(TAG, "acquireNextImage (JPEG) failed", e)
             null
         } ?: return
         val pending = capture
-        if (gen != generation || pending == null || pending.step != Step.CAPTURING_STILL) {
+        if (gen != generation || pending == null || pending.step != Step.CAPTURING_STILL || pending.jpegBytes != null) {
             image.close()
             return
         }
-        val bytes: ByteArray
-        val width = image.width
-        val height = image.height
         try {
             val buffer = image.planes[0].buffer
-            bytes = ByteArray(buffer.remaining())
-            buffer.get(bytes)
+            pending.jpegBytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
+            pending.jpegWidth = image.width
+            pending.jpegHeight = image.height
         } finally {
             image.close()
         }
+        tryFinishCapture(pending)
+    }
+
+    private fun onRawAvailable(gen: Int, reader: ImageReader) {
+        val image = try {
+            reader.acquireNextImage()
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "acquireNextImage (RAW) failed", e)
+            null
+        } ?: return
+        val pending = capture
+        if (gen != generation || pending == null || pending.step != Step.CAPTURING_STILL || pending.rawImage != null) {
+            image.close()
+            return
+        }
+        // Kept open until the DNG is written (DngCreator reads the buffer directly).
+        pending.rawImage = image
+        tryFinishCapture(pending)
+    }
+
+    /** Runs once the JPEG (and, with RAW enabled, the RAW image and its CaptureResult) arrived. */
+    private fun tryFinishCapture(pending: PendingCapture) {
+        if (capture !== pending || !pending.complete) return
+        val sessionPlan = plan ?: return
         capture = null
         cameraHandler.removeCallbacks(pending.watchdog)
         restorePreview()
 
+        val bytes = pending.jpegBytes!!
+        val width = pending.jpegWidth
+        val height = pending.jpegHeight
+        val rawImage = pending.rawImage
+        val stillResult = pending.stillResult
+        pending.rawImage = null
         val jpegAtMs = SystemClock.elapsedRealtime()
-        Log.i(TAG, "JPEG received ${width}x$height (${bytes.size} bytes) ${jpegAtMs - pending.startedMs} ms after shutter press")
+        Log.i(TAG, "Capture complete ${width}x$height (${bytes.size} bytes)${if (rawImage != null) " + RAW ${rawImage.width}x${rawImage.height}" else ""} " +
+            "${jpegAtMs - pending.startedMs} ms after shutter press")
         val takenAt = System.currentTimeMillis()
         val baseName = mediaSaver.nextBaseName()
         ioScope.launch {
             val result = runCatching {
                 val saved = mediaSaver.saveImage(bytes, baseName, "image/jpeg", "jpg", takenAt)
-                Log.i(TAG, "Saved in ${SystemClock.elapsedRealtime() - jpegAtMs} ms")
                 val exifOrientation = runCatching {
                     ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
                         ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED,
                     )
                 }.getOrDefault(ExifInterface.ORIENTATION_UNDEFINED)
-                Log.i(TAG, "Saved ${saved.displayName}: ${width}x$height, ${saved.sizeBytes} bytes, exifOrientation=$exifOrientation")
-                mapOf(
+                Log.i(TAG, "Saved ${saved.displayName}: ${width}x$height, ${saved.sizeBytes} bytes, exifOrientation=$exifOrientation " +
+                    "in ${SystemClock.elapsedRealtime() - jpegAtMs} ms")
+                val map = mutableMapOf<String, Any?>(
                     "uri" to saved.uri.toString(),
                     "displayName" to saved.displayName,
                     "width" to width,
@@ -741,12 +847,49 @@ class CameraEngine(
                     "jpegOrientation" to pending.jpegOrientation,
                     "exifOrientation" to exifOrientation,
                 )
+                if (rawImage != null && stillResult != null) {
+                    // The JPEG is already safe; a DNG failure is reported but does not fail the shot.
+                    try {
+                        val dng = saveDng(sessionPlan, rawImage, stillResult, pending.jpegOrientation, baseName, takenAt)
+                        map["rawUri"] = dng.uri.toString()
+                        map["rawDisplayName"] = dng.displayName
+                        map["rawSizeBytes"] = dng.sizeBytes
+                        map["rawWidth"] = rawImage.width
+                        map["rawHeight"] = rawImage.height
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Saving DNG failed", e)
+                        map["rawError"] = e.asCameraException(CameraErrorCode.SAVE_FAILED).code.wire
+                    } finally {
+                        rawImage.close()
+                    }
+                }
+                map.toMap()
             }
-            result.exceptionOrNull()?.let { Log.e(TAG, "Saving capture failed", it) }
+            result.exceptionOrNull()?.let {
+                Log.e(TAG, "Saving capture failed", it)
+                rawImage?.close()
+            }
             mainHandler.post {
                 pending.callback(result.recoverCatching { throw it.asCameraException(CameraErrorCode.SAVE_FAILED) })
                 result.getOrNull()?.let { sendEvent(mapOf("event" to "captureCompleted") + it) }
             }
+        }
+    }
+
+    private fun saveDng(
+        sessionPlan: SessionPlan,
+        image: Image,
+        result: TotalCaptureResult,
+        jpegOrientation: Int,
+        baseName: String,
+        takenAt: Long,
+    ): MediaSaver.Saved {
+        val t0 = SystemClock.elapsedRealtime()
+        DngCreator(sessionPlan.characteristics, result).use { dng ->
+            dng.setOrientation(MediaSaver.exifOrientationFor(jpegOrientation))
+            val saved = mediaSaver.saveWith(baseName, "image/x-adobe-dng", "dng", takenAt) { out -> dng.writeImage(out, image) }
+            Log.i(TAG, "Saved ${saved.displayName}: ${image.width}x${image.height}, ${saved.sizeBytes} bytes in ${SystemClock.elapsedRealtime() - t0} ms")
+            return saved
         }
     }
 
@@ -777,6 +920,7 @@ class CameraEngine(
 
     private fun failCapture(pending: PendingCapture, e: CameraException) {
         cameraHandler.removeCallbacks(pending.watchdog)
+        pending.releaseRaw()
         Log.e(TAG, "Capture failed: ${e.message}", e)
         mainHandler.post { pending.callback(Result.failure(e)) }
     }
@@ -795,6 +939,8 @@ class CameraEngine(
         "facing" to sessionPlan.caps.facing.wire,
         "handlesCropAndRotation" to (surfaceProducer?.handlesCropAndRotation() ?: true),
         "settings" to appliedSettings(),
+        "rawWidth" to sessionPlan.rawSize?.width,
+        "rawHeight" to sessionPlan.rawSize?.height,
     )
 
     private fun emitState(info: Map<String, Any?>? = null) {
