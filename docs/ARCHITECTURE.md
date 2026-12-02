@@ -1,0 +1,339 @@
+# PoseCam — Technical Plan & Architecture
+
+Status: Phase 1 (inspect & plan). This document is the living architecture reference;
+sections are updated as each phase lands.
+
+---
+
+## 1. Current project assessment (2026-12-02)
+
+| Item | Finding |
+|---|---|
+| Project directory | `D:\photo_pose_app` was **empty** (not a git repo). Initialized with `flutter create --platforms android`. Nothing pre-existing was overwritten. |
+| Flutter / Dart | Flutter 3.44.2 stable, Dart 3.12.2 |
+| JDK | OpenJDK 21.0.10 (Android Studio JBR) — compatible with AGP 9 |
+| Android Gradle Plugin | 9.0.1 (from template) |
+| Kotlin Gradle Plugin | 2.3.20 |
+| Gradle | 9.1.0 |
+| Android SDK | platforms 34, 35, 36, 36.1; build-tools 36.0/36.1/37.0; NDK 28.2 |
+| Flutter defaults | compileSdk 36, targetSdk 36, minSdk 24 |
+| Licenses | Main `android-sdk-license` accepted (builds work). `flutter doctor` reports *some* optional licenses unaccepted — not blocking. |
+| Devices | **No physical device attached.** One AVD: `Pixel_8_Pro` (API 37, x86_64, back camera = virtual scene, front = emulated). |
+| Existing dependencies | Template only (`cupertino_icons`, `flutter_lints`). No conflicts. |
+
+**Consequence of the device situation:** the emulator can verify the Camera2
+pipeline end-to-end (enumeration, preview, still capture, MediaStore saving,
+lifecycle), but its HAL is a software camera. It **cannot** validate image
+quality, real lens enumeration, manual ISO/shutter on real sensors, RAW, flash, or
+OEM behaviour. Those rows of the verification report will stay
+"implemented but not tested" until a real device is connected over USB/Wi‑Fi adb.
+
+---
+
+## 2. Recommended architecture
+
+```
+┌───────────────────────── Flutter (Dart) ──────────────────────────┐
+│ features/home      features/camera            features/settings   │
+│                    ├─ camera_screen (UI)                          │
+│                    ├─ camera_controller (ChangeNotifier state)    │
+│                    ├─ reference_overlay (gestures, Matrix4)       │
+│                    └─ camera_service ── MethodChannel  posecam/camera
+│                                      └─ EventChannel   posecam/camera/events
+│                                      └─ Texture(textureId)        │
+└───────────────────────────────┬───────────────────────────────────┘
+                                │ platform channels + SurfaceProducer
+┌───────────────────────────────▼───────── Kotlin (native) ─────────┐
+│ CameraPlugin        – channel handler, arg validation, threading  │
+│ CameraEngine        – single owner of CameraDevice + session      │
+│                       state machine; one session at a time        │
+│ CameraCapabilities  – CameraCharacteristics → capability model    │
+│ CaptureRequestFactory – builds preview/still requests from        │
+│                       validated CameraSettings                    │
+│ StillCapture        – AF/AE precapture sequence, JPEG/DNG readers │
+│ MediaSaver          – MediaStore (Pictures/PoseCam), IS_PENDING   │
+│ ReferenceImageStore – system photo picker + downsampled copy      │
+│ OrientationTracker  – device rotation → JPEG_ORIENTATION          │
+└───────────────────────────────┬───────────────────────────────────┘
+                                ▼
+                     android.hardware.camera2 → HAL → sensor
+```
+
+Key decisions:
+
+1. **No third-party camera plugin.** The `camera` / CameraX plugins abstract away
+   exactly the controls PoseCam needs (manual sensor, RAW, physical cameras). The
+   engine is written directly against Camera2, in-app (not as a separate plugin
+   package — one consumer, no need for the extra packaging).
+2. **Preview via `TextureRegistry.createSurfaceProducer()`** (Flutter's current
+   recommended API for camera-like producers; works with Impeller). Flutter renders
+   it with a `Texture` widget, so Flutter overlays and gestures work normally — no
+   PlatformView.
+3. **State management: plain `ChangeNotifier` + `ListenableBuilder`.** The state
+   graph is small (one camera, one overlay); a state library adds no value.
+4. **minSdk 29 (Android 10).** Rationale: scoped storage + `MediaStore.RELATIVE_PATH`
+   + `IS_PENDING` exist natively, so **no storage permission at all** is needed on
+   any supported version; `SessionConfiguration`/`OutputConfiguration` (API 28) are
+   available. Cost: drops Android 7–9 (small and shrinking share). Features newer
+   than 29 are gated at runtime (`CONTROL_ZOOM_RATIO` API 30, extended session
+   queries API 35, CCT white balance API 36).
+5. **What-you-see-is-what-you-get framing.** The preview stream is configured with
+   the **same aspect ratio as the selected still output**, and the preview is shown
+   *contained* (letterboxed) in that aspect by default. This keeps the reference
+   overlay aligned with the actual captured field of view. A "fill screen" option
+   may crop the preview; when active, the UI marks the capture frame.
+6. **Reference overlay is pure Flutter**, positioned relative to the preview
+   rectangle. The native capture path never sees it, so it cannot be composited.
+
+---
+
+## 3. Dependencies
+
+### Dart (pub)
+| Package | Version | Why |
+|---|---|---|
+| `flutter` SDK | 3.44.2 | — |
+| `shared_preferences` | ^2.5.6 | Persist user settings (grid, default opacity, format). Official Flutter package. |
+| `flutter_lints` (dev) | ^6.0.0 | Static analysis |
+| `integration_test` (dev, SDK) | SDK | On-device end-to-end tests |
+
+Deliberately **not** used: `camera`, `image_picker`, `permission_handler`,
+`path_provider`, state-management packages. Each is replaced by a few lines of
+native code we already own (photo picker, permission request, app dirs), avoiding
+transitive permissions and version churn.
+
+### Android (Gradle)
+| Artifact | Version | Why |
+|---|---|---|
+| `androidx.core:core-ktx` | 1.18.0 | ContextCompat, permission helpers (1.19.x requires compileSdk 37 + AGP 9.1) |
+| `androidx.activity:activity-ktx` | 1.13.0 | `PickVisualMedia` (system photo picker with backport), permission result APIs |
+| `androidx.exifinterface:exifinterface` | 1.4.2 | Read reference-image orientation; tag saved JPEGs without re-encoding |
+| `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.11.0 | Structured background work (saving, decoding) |
+| `junit:junit` (test) | 4.13.2 | JVM unit tests for pure Kotlin logic |
+
+All versions are the latest stable releases compatible with AGP 9.0.1 /
+Kotlin 2.3.20 / compileSdk 36.
+
+---
+
+## 4. Native Camera2 integration design
+
+### 4.1 Threading
+- `cameraThread` (HandlerThread): all `CameraDevice`, session and capture callbacks.
+- `ioDispatcher` (coroutines): JPEG/DNG writing, MediaStore inserts, bitmap decoding.
+- Main thread: only channel replies/events (posted from the other threads).
+- The engine is a strict state machine:
+  `CLOSED → OPENING → OPENED → CONFIGURING → PREVIEWING ⇄ CAPTURING → CLOSING → CLOSED`,
+  with `ERROR(code)`. Every command is validated against the current state; a
+  second `open` while open is rejected/serialized, so **duplicate sessions are
+  impossible by construction**.
+
+### 4.2 Camera discovery
+- Iterate `cameraIdList`; for each read `LENS_FACING`, `LENS_INFO_AVAILABLE_FOCAL_LENGTHS`,
+  `SENSOR_INFO_PHYSICAL_SIZE`, `SENSOR_INFO_PIXEL_ARRAY_SIZE`,
+  `REQUEST_AVAILABLE_CAPABILITIES`, `INFO_SUPPORTED_HARDWARE_LEVEL`,
+  `physicalCameraIds` (logical multi-camera).
+- Compute 35mm-equivalent focal length per lens → labels like `0.6×`, `1×`, `3×`.
+- Lens strategy: prefer the **logical** back camera and drive lens changes through
+  `CONTROL_ZOOM_RATIO` (API 30+), which lets the HAL switch physical lenses with
+  correct ISP tuning. Standalone lens IDs exposed in `cameraIdList` are offered as
+  separate selectable cameras. Physical sub-cameras that the OEM hides are simply
+  unavailable to third-party apps — the UI only shows what is enumerated.
+
+### 4.3 Capability model (`CameraCapabilities`)
+Built once per camera from `CameraCharacteristics` and sent to Dart as a map:
+sensor size, JPEG and RAW output sizes (`StreamConfigurationMap`, including
+`getHighResolutionOutputSizes`), ISO range, exposure-time range, EV range/step,
+min focus distance + calibration, AF/AE/AWB/flash/OIS/video-stab modes, NR/edge
+modes, zoom ratio range (or max digital zoom on <30), `MANUAL_SENSOR`,
+`MANUAL_POST_PROCESSING`, `RAW`, `BURST_CAPTURE`, hardware level. **Dart only
+renders controls whose capability flag is true.**
+
+### 4.4 Session
+Outputs (one `CameraCaptureSession` via `SessionConfiguration`):
+1. Preview: the `SurfaceProducer` surface, sized to the largest `SurfaceTexture`
+   size ≤ 1920×1440 with the still output's aspect ratio.
+2. JPEG `ImageReader` at the selected still size (default = largest JPEG size of
+   the chosen aspect; no artificial cap).
+3. Optional RAW_SENSOR `ImageReader` (only when RAW is supported **and** enabled).
+
+All three combos are within the guaranteed stream tables
+(PRIV preview + JPEG MAXIMUM for every level; + RAW MAXIMUM for RAW-capable
+LIMITED/FULL). On API 35+ the combination is additionally checked with
+`CameraDeviceSetup.isSessionConfigurationSupported` before creation; on failure
+we fall back (drop RAW, then step down preview size) and **tell the user**.
+
+### 4.5 Requests
+`CaptureRequestFactory` builds requests from an immutable, validated
+`CameraSettings` (focus, exposure, WB, flash, zoom, OIS). Rules:
+- Auto exposure: `AE_MODE_ON*` + `AE_EXPOSURE_COMPENSATION`.
+- Manual ISO and/or shutter: `AE_MODE_OFF` requires *both*, so the unset one is
+  taken from the latest `CaptureResult` (`SENSOR_SENSITIVITY` /
+  `SENSOR_EXPOSURE_TIME`) — a sensible continuation of the current exposure.
+  `SENSOR_FRAME_DURATION` is set ≥ exposure time. Flash is disabled in manual AE
+  (not combinable) and the UI says so.
+- Manual focus: `AF_MODE_OFF` + `LENS_FOCUS_DISTANCE` in diopters, only when
+  `LENS_INFO_MINIMUM_FOCUS_DISTANCE > 0`.
+- Tap-to-focus: map preview point → sensor active-array coordinates (accounting
+  for sensor orientation, mirroring and zoom crop) → `AF_REGIONS`/`AE_REGIONS`
+  (only if `CONTROL_MAX_REGIONS_* > 0`), then `AF_TRIGGER_START`.
+- White balance presets: `CONTROL_AWB_MODE_*` filtered by `AWB_AVAILABLE_MODES`.
+  Manual Kelvin: `COLOR_CORRECTION_MODE_CCT` on API 36 where advertised; otherwise
+  hidden (an RGGB-gain approximation is possible with `MANUAL_POST_PROCESSING`
+  but is device-tuning dependent — decided in Phase 5 after real-device testing).
+- Still capture: `TEMPLATE_STILL_CAPTURE`, `NOISE_REDUCTION_MODE_HIGH_QUALITY` and
+  `EDGE_MODE_HIGH_QUALITY` when available (these are the HAL's own quality modes,
+  not added filters), `JPEG_QUALITY = 100`, `JPEG_ORIENTATION` from device rotation.
+- Every value is clamped/validated against the capability ranges before it reaches
+  the request; on `CaptureFailure` or session error the previous valid settings are
+  restored and the error is reported.
+
+### 4.6 Still-capture sequence
+1. If AF is continuous/auto: trigger AF lock and wait for a converged state
+   (with timeout).
+2. If AE is auto and flash may fire: `AE_PRECAPTURE_TRIGGER_START`, wait for
+   `PRECAPTURE`→`CONVERGED/FLASH_REQUIRED` (timeout-guarded).
+3. `capture()` still request targeting JPEG (+RAW) readers.
+4. JPEG bytes are written **unmodified** to MediaStore (HAL output, HAL EXIF kept —
+   no decode/re-encode, no resize, no crop). DNG via `DngCreator` with the matching
+   `CaptureResult` and orientation.
+5. Unlock AF/AE, resume repeating preview. Emit `captureCompleted(uri, w, h, bytes)`.
+
+### 4.7 Storage (`MediaSaver`)
+`MediaStore.Images` insert with `RELATIVE_PATH = Pictures/PoseCam`,
+`IS_PENDING = 1` → stream bytes → `IS_PENDING = 0`. Filenames
+`PoseCam_yyyyMMdd_HHmmss[_n].jpg|.dng`. Low-storage (`IOException`/`ENOSPC`) and
+failed inserts delete the pending row and surface an error. No storage permission
+is requested.
+
+### 4.8 Lifecycle
+Camera is opened only while the camera screen is visible **and** the app is
+resumed. `onPause`/screen lock/navigating away → close session + device and
+release readers; resume → reopen with the last settings. `CameraDevice.StateCallback`
+errors map to typed codes (`CAMERA_IN_USE`, `MAX_CAMERAS_IN_USE`, `CAMERA_DISABLED`,
+`CAMERA_DEVICE`, `CAMERA_SERVICE`, `DISCONNECTED`).
+
+### 4.9 Future AI hook
+A pluggable `FrameAnalyzer` interface (Phase 8 doc only, not instantiated in MVP)
+would add a small YUV `ImageReader` to the session. Because outputs are assembled
+from a list, adding it later does not change the engine's public API.
+
+---
+
+## 5. Flutter ⇄ Kotlin communication design
+
+**MethodChannel `posecam/camera`** (commands, all async, all return typed errors):
+
+| Method | Args | Returns |
+|---|---|---|
+| `getCameras` | – | list of camera descriptors + capabilities |
+| `requestPermission` | – | `granted` / `denied` / `permanentlyDenied` |
+| `open` | cameraId, aspect, stillSize?, raw? | `{textureId, previewW, previewH, sensorOrientation, mirrored}` |
+| `close` | – | – |
+| `updateSettings` | partial settings map | applied settings (as actually applied) |
+| `focusAt` | x, y (normalized preview coords) | – |
+| `capture` | – | `{uri, rawUri?, width, height, sizeBytes}` |
+| `pickReference` | – | local file path of downsampled copy, or null |
+| `openInGallery` | uri | – |
+
+**EventChannel `posecam/camera/events`** (state stream):
+`stateChanged`, `error{code,message}`, `focusState`, `exposureInfo{iso, exposureNs}`
+(throttled ~4 Hz, only for UI readouts), `captureStarted`, `captureCompleted`,
+`orientationChanged`.
+
+Errors are `PlatformException(code, message)` with a closed set of codes mirrored by
+a Dart `CameraErrorCode` enum, translated to user-facing text in one place
+(`core/errors`). Technical details go to `Log`/`debugPrint` without image data or
+file contents.
+
+---
+
+## 6. Project structure (planned)
+
+```
+android/app/src/main/kotlin/com/posecam/app/
+  MainActivity.kt
+  camera/  CameraPlugin.kt  CameraEngine.kt  CameraCapabilities.kt
+           CaptureRequestFactory.kt  StillCapture.kt  CameraSettings.kt
+           OrientationTracker.kt  CameraErrors.kt
+  media/   MediaSaver.kt  ReferenceImageStore.kt
+lib/
+  main.dart
+  core/     theme/  errors/  utils/
+  features/ home/  camera/ (service, controller, state, widgets/)  settings/
+test/  integration_test/
+```
+
+(`CameraManager.kt`/`CameraPreview.kt` from the brief are folded into
+`CameraEngine`, since Android already has a `CameraManager` class and the preview
+is just one session output — separate files would add indirection without
+separating any real responsibility.)
+
+---
+
+## 7. Milestones
+
+| Phase | Deliverable | Exit criteria |
+|---|---|---|
+| 1 | Project init, config, plan | `flutter analyze`, `flutter test`, debug APK build pass |
+| 2 | Native engine: discovery, open, preview texture, switch, still capture, MediaStore save + minimal debug screen | Preview visible on emulator; JPEG saved at full output size; reopen after background |
+| 3 | Dart camera service, channels, state, lifecycle | Service unit tests; integration test opens/closes camera |
+| 4 | Reference picker + overlay (opacity, drag, pinch, rotate, reset, lock, hide, full-screen) | Widget tests for gestures/transforms; overlay absent from saved file |
+| 5 | Pro controls (zoom, focus, EV, ISO, shutter, WB, flash, timer, aspect, grid, resolution, RAW) | Each control round-trips to native and is reflected in `CaptureResult` |
+| 6 | Storage hardening (errors, low storage, DNG, save confirmation, open in gallery) | Error-path tests |
+| 7 | Final design system & UI polish | Visual review |
+| 8 | Full test pass + real-device testing | Verification report filled with evidence |
+| 9 | Release signing config, release APK, README, compatibility doc | Signed APK builds; no secrets in repo |
+
+---
+
+## 8. Technical risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| **No physical device available** | Image quality, RAW, manual sensor, flash, lens switching unverifiable | Emulator for pipeline tests; report honestly; connect a device for Phase 5/8 |
+| OEMs hide physical lenses / proprietary processing (Night, HDR+, AI scene) from third-party apps | PoseCam JPEGs can look different from the stock camera | Use logical camera + zoom ratio; HQ NR/edge modes; document limitation — never claim parity without measurement |
+| `SurfaceProducer` may recreate its surface (Impeller/ImageReader backend, app backgrounding) | Black preview / session error | Handle `onSurfaceAvailable`/`onSurfaceCleanup` callbacks by rebuilding the session |
+| Preview vs still aspect/FOV mismatch | Overlay misaligned vs result | Same-aspect preview + contained display (decision 5) |
+| Orientation math (sensor orientation × device rotation × front mirroring) | Rotated/mirrored previews or files | Portrait-locked camera UI with rotating icons; centralized orientation helper with unit tests |
+| Manual AE ↔ auto transitions on LIMITED devices | Invalid requests, session errors | Capability gating + validated settings + restore-on-failure |
+| AGP 9 is new; plugin compatibility (`shared_preferences`) | Build breaks | Only one pub plugin with native code; verified in Phase 1/3 builds |
+| Large reference images (50 MP+) | OOM | Native `inSampleSize` decode to ≤ 2560 px long edge with EXIF rotation, off main thread |
+| High-res JPEG (e.g. 50–200 MP) memory | ImageReader buffer pressure | `maxImages = 2`, bytes streamed straight to MediaStore, image closed immediately |
+
+---
+
+## 9. Testing strategy
+
+1. **Dart unit tests** — capability parsing, settings validation, shutter-speed
+   formatting (`1/250 s`), overlay transform math, error mapping, controller state
+   transitions against a test double of the service (test-only; never shipped).
+2. **Widget tests** — overlay gestures (drag/pinch/rotate/lock), controls hidden
+   when capability absent, capture button states.
+3. **Kotlin JVM unit tests** — pure logic extracted from Camera2 types: output size
+   selection, preview-size matching, tap→sensor coordinate mapping, JPEG
+   orientation, exposure value validation, filename generation.
+4. **Integration tests** (`integration_test/`, run on emulator/device) — launch →
+   permission → open camera → capture → assert MediaStore row exists with the
+   expected width/height → background/foreground → camera reopens.
+5. **Image verification script** — `adb pull` saved files and report
+   dimensions, size, EXIF orientation/make/model/exposure, compared with the
+   selected output size and preview size.
+6. **Manual real-device checklist** — every row of the brief's §14 list, recorded in
+   `docs/VERIFICATION.md` as *tested / implemented-not-tested / unsupported /
+   not implemented*.
+7. **Offline check** — release manifest contains no `INTERNET` permission
+   (verified with `aapt2 dump permissions`); airplane-mode run on device.
+
+---
+
+## 10. Permissions
+
+| Permission | Why |
+|---|---|
+| `android.permission.CAMERA` | Required to open the camera. Requested at runtime when entering the camera screen. |
+
+That is the complete list for release builds. No storage permission (MediaStore
+inserts of the app's own files and the system photo picker need none on API 29+).
+No `INTERNET`: Flutter's *debug and profile* manifests add it for hot reload /
+DevTools only; it is not in the release APK.
