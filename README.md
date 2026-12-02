@@ -4,10 +4,11 @@ Offline Android camera for recreating reference photos: a transparent reference 
 is overlaid on a native Camera2 preview; captures come from the Camera2 still pipeline
 and never include the overlay.
 
-**Status:** Phase 3 complete: native Camera2 engine (camera discovery, live preview,
-camera switching, full-resolution still capture, MediaStore saving, lifecycle handling) and
-the Flutter camera screen ("Open camera" on Home). The reference overlay and pro controls
-are not implemented yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+**Status:** Phase 4 complete: native Camera2 engine (camera discovery, live preview,
+camera switching, full-resolution still capture, MediaStore saving, lifecycle handling),
+the camera screen, and the reference overlay (system photo picker, preview, recents,
+opacity, drag, pinch, rotate, reset, lock, hide, full-screen view). Pro manual controls are
+not implemented yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
 [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Requirements

@@ -20,11 +20,13 @@ CameraOpenInfo _info({required int sensor, required CameraFacing facing, require
 
 void main() {
   group('PreviewTransform', () {
-    test('SurfaceTexture backend needs no extra rotation or mirroring', () {
-      final t = PreviewTransform.of(_info(sensor: 90, facing: CameraFacing.front, handles: true));
-      expect(t.quarterTurns, 0);
-      expect(t.mirror, isFalse);
-      expect(t.displaySize, const Size(1080, 1440));
+    test('SurfaceTexture backend: no rotation; front un-mirrored (framework mirrors it)', () {
+      final front = PreviewTransform.of(_info(sensor: 270, facing: CameraFacing.front, handles: true));
+      expect(front.quarterTurns, 0);
+      expect(front.mirror, isTrue);
+      expect(front.displaySize, const Size(1080, 1440));
+      final back = PreviewTransform.of(_info(sensor: 90, facing: CameraFacing.back, handles: true));
+      expect(back.mirror, isFalse);
     });
 
     test('ImageReader backend rotates back camera by sensor orientation', () {
@@ -34,10 +36,31 @@ void main() {
       expect(t.aspectRatio, closeTo(0.75, 1e-9));
     });
 
-    test('ImageReader backend rotates and mirrors front camera', () {
+    test('ImageReader backend rotates front camera and does not mirror it (preview == photo)', () {
       final t = PreviewTransform.of(_info(sensor: 270, facing: CameraFacing.front, handles: false));
       expect(t.quarterTurns, 3);
-      expect(t.mirror, isTrue);
+      expect(t.mirror, isFalse);
+    });
+  });
+
+  group('fitPreviewRect', () {
+    test('portrait 3:4 preview in a tall box is width-limited and vertically centered', () {
+      final r = fitPreviewRect(const Size(400, 800), 3 / 4);
+      expect(r.width, 400);
+      expect(r.height, closeTo(533.33, 0.01));
+      expect(r.top, closeTo(133.33, 0.01));
+    });
+
+    test('wide box is height-limited and horizontally centered', () {
+      final r = fitPreviewRect(const Size(1000, 400), 3 / 4);
+      expect(r.height, 400);
+      expect(r.width, 300);
+      expect(r.left, 350);
+    });
+
+    test('degenerate inputs', () {
+      expect(fitPreviewRect(Size.zero, 0.75), Rect.zero);
+      expect(fitPreviewRect(const Size(10, 10), 0), Rect.zero);
     });
   });
 

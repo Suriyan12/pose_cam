@@ -1,7 +1,7 @@
 # PoseCam — Technical Plan & Architecture
 
-Status: Phase 3 complete (native Camera2 engine + Flutter camera controller, camera
-screen, route-aware lifecycle). This document is the living architecture
+Status: Phase 4 complete (native Camera2 engine, Flutter camera screen, reference photo
+picker and overlay engine). This document is the living architecture
 reference; sections are updated as each phase lands. Test evidence: docs/VERIFICATION.md.
 
 ---
@@ -251,7 +251,7 @@ file contents.
 
 ## 6. Project structure
 
-Current (Phase 3). Files marked *planned* arrive in later phases.
+Current (Phase 4). Files marked *planned* arrive in later phases.
 
 ```
 android/app/src/main/kotlin/com/posecam/app/
@@ -267,7 +267,8 @@ android/app/src/main/kotlin/com/posecam/app/
     CaptureRequestFactory.kt, CameraSettings.kt   planned (Phase 5 manual controls)
   media/
     MediaSaver.kt            MediaStore Pictures/PoseCam, IS_PENDING, unique names
-    ReferenceImageStore.kt   planned (Phase 4 photo picker)
+    ReferenceImageStore.kt   picked image -> upright private copy (long edge <= 2560 px), recents
+    ReferencePlugin.kt       `posecam/reference`: system photo picker, list/delete/touch recents
 android/app/src/test/.../CameraMathTest.kt
 lib/
   main.dart                  portrait lock, theme
@@ -282,8 +283,14 @@ lib/
     camera_controller.dart   ChangeNotifier: permission, selection, aspect, capture,
                              suspend/resume; maps native events to state
     camera_screen.dart       camera UI (top bar, preview, status overlays, shutter)
-    widgets/camera_preview.dart   Texture + rotation/mirroring (PreviewTransform)
+    widgets/camera_preview.dart   Texture + rotation (PreviewTransform), fitPreviewRect
     widgets/capture_button.dart
+    overlay/overlay_controller.dart  overlay state + resolution-independent transform math
+    overlay/reference_overlay.dart   overlay drawing, gesture layer, full-screen reference
+    overlay/overlay_controls.dart    visibility / opacity / lock / reset / full-screen row
+  features/reference/
+    reference_service.dart          channel wrapper + ReferenceImage model
+    reference_preview_screen.dart   preview before entering the camera
 test/                        Dart unit/widget tests (test/fakes: FakeCameraService, test-only)
 integration_test/            on-device tests (engine API, full UI flow); run via flutter drive
 test_driver/integration_test.dart   host driver: grants CAMERA over adb, then runs the test
@@ -293,6 +300,28 @@ test_driver/integration_test.dart   host driver: grants CAMERA over adb, then ru
 (Android already has a `CameraManager` class, and the preview is one session output).
 `StillCapture.kt` is folded in too: the capture sequence shares the session's state machine
 and threading, and splitting it would mean sharing all of that mutable state across files.
+
+### Phase 4 implementation notes
+- **Front camera is unmirrored** (product decision, 2026-12-03): the preview shows exactly what
+  will be saved, so aligning with a reference in the preview gives the same alignment in the
+  photo. Back camera unaffected.
+- **Overlay independence.** The reference is a Flutter layer above the camera `Texture`. The
+  still comes from the native Camera2 pipeline, which never sees Flutter's layers, so the
+  overlay cannot be composited into a photo (verified at 100% opacity, see VERIFICATION.md).
+- **Shared capture frame.** `fitPreviewRect` computes one rect from the configured aspect;
+  texture, overlay and gesture layer all live in it and the overlay is clipped to it.
+- **Resolution-independent transform.** Offset is a fraction of the rect, scale is relative to
+  the fitted image, rotation in radians, so alignment survives aspect/camera switches.
+- **Cheap opacity.** Opacity modulates the image colour (no `Opacity` save-layer); the overlay
+  sits in a `RepaintBoundary` with its own listener, so slider moves don't rebuild the camera UI.
+- **Gesture isolation.** The gesture layer only exists while the overlay is visible and
+  unlocked. Locking it hands touches to the camera underneath (tap-to-focus in Phase 5).
+- **Reference import.** Bounds-only decode → power-of-two subsample → exact scale to ≤ 2560 px
+  → EXIF rotation baked in → JPEG 92 (PNG if it has alpha), on an IO coroutine. 12 most
+  recent kept in app-private storage; deleting only removes PoseCam's copy.
+- **Picker.** `ActivityResultContracts.PickVisualMedia().createIntent()` launched via
+  `startActivityForResult`, so `MainActivity` can stay a plain `FlutterActivity`; the contract
+  chooses the system photo picker, its Play-services backport, or `ACTION_OPEN_DOCUMENT`.
 
 ### Phase 3 implementation notes
 - **State ownership.** `CameraController` is the single source of truth for the camera
@@ -386,7 +415,8 @@ and threading, and splitting it would mean sharing all of that mutable state acr
 |---|---|
 | `android.permission.CAMERA` | Required to open the camera. Requested at runtime when entering the camera screen. |
 
-That is the complete list for release builds. No storage permission (MediaStore
-inserts of the app's own files and the system photo picker need none on API 29+).
+That is the complete list for release builds. No storage permission: MediaStore
+inserts of the app's own files and the system photo picker (which grants access only to the
+selected image) need none on API 29+.
 No `INTERNET`: Flutter's *debug and profile* manifests add it for hot reload /
 DevTools only; it is not in the release APK.

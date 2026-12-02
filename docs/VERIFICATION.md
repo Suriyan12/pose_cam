@@ -85,3 +85,39 @@ hardware**, **Not implemented**.
 - `flutter test`: 36/36 passed (models, controller, camera screen widgets, home)
 - Kotlin JVM unit tests: 10/10 passed
 - `flutter drive … camera_engine_test.dart`: passed; `flutter drive … app_flow_test.dart`: passed (emulator-5554)
+
+---
+
+## Phase 4 — Reference overlay engine (2026-12-03, emulator)
+
+| Feature | Status | Evidence |
+|---|---|---|
+| System photo picker (no storage permission) | Tested | "Select reference photo" opened `com.google.android.photopicker` ("PoseCam will only have access to the photos you select"); selection returned to the app. |
+| Large image handling + EXIF orientation | Tested | 8160×6120 (50 MP) JPEG with EXIF 6 → log `Imported reference 8160x6120 (exif 6) -> 1920x2560`; preview screen shows it upright. Kotlin tests for subsample/target size (incl. 200 MP). |
+| JPEG/PNG references | Tested (JPEG on device; PNG in widget/integration tests) | 1200×1600 JPEG imported unchanged; PNG files used by widget and integration tests. PNGs with transparency are stored as PNG to keep alpha. |
+| Preview before entering the camera | Tested | Reference preview screen with dimensions and "Use as reference"; backing out does not open the camera (widget test). |
+| Recent references (local only) | Tested | Recents strip on Home after import (screenshot); tap reuses; long-press → confirm → removed (widget test). Max 12, stored in app-private storage. |
+| Overlay displayed over live preview, clipped to capture frame | Tested | Screenshot over the native preview; integration test asserts the overlay rect lies within the preview rect. |
+| Default opacity ≈45%, 0–100% slider | Tested | Screenshot shows 45%; slider dragged to 100% on device; widget test. |
+| Drag to move | Tested | Real touch swipe on the emulator moved the overlay; widget + integration tests. |
+| Pinch to resize | Tested (widget test) | Two-pointer gesture test: width > 1.5×. Not testable with adb single-touch input. |
+| Two-finger rotation | Tested (unit test) | Controller math test (cumulative rotation). Multi-touch twist not reproducible on the emulator via adb. |
+| Reset position / size / rotation / all | Tested | Unit tests for each; widget test for "Reset all" through the menu. |
+| Hide / show, lock / unlock | Tested | Widget tests (hidden overlay removed; locked overlay ignores drags and gesture layer is removed). |
+| Full-screen reference mode | Tested | Widget test opens/closes; reference shown at full opacity, pinch-zoomable. |
+| Overlay keeps relative position across aspect changes | Tested | Widget test (relative x within 1%). |
+| **Overlay never in the saved photo** | **Tested** | Overlay at **100%** opacity covering ~80% of the frame with a magenta silhouette: on-screen control region 11.19% magenta / 62.02% pure white; saved `PoseCam_20261203_004609.jpg` **0.000% magenta / 0.00% pure white** (scene only). |
+| Front camera unmirrored (preview == photo) | Tested | Front preview vs saved front photo: mean abs pixel difference 10.5, vs 56.2 against the mirrored photo. |
+| Overlay does not trigger camera focus | Implemented, not tested | Gesture layer only exists while the overlay is unlocked; tap-to-focus arrives in Phase 5 and will be tested against it. |
+
+### Problems found during Phase 4 testing
+- None in the app. Two test-procedure corrections: this photo picker build needs **Done** after
+  selecting in single-select mode, and my first adb taps on the overlay controls hit ~85 px
+  above the row (misread from a scaled screenshot); re-measured from a full-resolution crop.
+
+### Automated test results
+- `flutter analyze`: no issues
+- `flutter test`: 65/65 passed (adds overlay controller, overlay widget, home/reference flow tests)
+- Kotlin JVM unit tests: 12/12 passed (adds ReferenceImageStoreTest)
+- `flutter drive … app_flow_test.dart` (now includes overlay over live preview + capture): passed;
+  `flutter drive … camera_engine_test.dart`: passed (emulator-5554)
