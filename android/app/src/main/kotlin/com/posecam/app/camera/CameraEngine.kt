@@ -54,7 +54,8 @@ class CameraEngine(
         CLOSED("closed"), OPENING("opening"), PREVIEWING("previewing"), CAPTURING("capturing"), ERROR("error")
     }
 
-    data class OpenConfig(val cameraId: String, val aspect: CaptureAspect)
+    /** [stillSize] = explicit capture resolution (from jpegSizes or jpegHighResolutionSizes). */
+    data class OpenConfig(val cameraId: String, val aspect: CaptureAspect, val stillSize: Dim? = null)
 
     private data class SessionPlan(
         val config: OpenConfig,
@@ -89,6 +90,20 @@ class CameraEngine(
     private var previewBuilder: CaptureRequest.Builder? = null
     private var pendingOpen: ((Result<Map<String, Any?>>) -> Unit)? = null
     private var capture: PendingCapture? = null
+    private var captureTriggeredAf = false
+
+    // Settings (camera thread). Kept across reopen of the same camera, reset for another camera.
+    private var settings = CameraSettings()
+    private var derived = CaptureRequestFactory.Derived()
+    private var settingsCameraId: String? = null
+
+    // Latest values reported by the camera (camera thread).
+    private var liveIso: Int? = null
+    private var liveExposureNs: Long? = null
+    private var liveFocusDistance: Float? = null
+    private var liveAfState: Int? = null
+    private var liveAeState: Int? = null
+    private var lastExposureEventMs = 0L
 
     // ------------------------------------------------------------------ discovery
 
@@ -129,10 +144,15 @@ class CameraEngine(
         cameraHandler.post { openInternal(sessionPlan, callback) }
     }
 
-    fun close(callback: (Result<Unit>) -> Unit) {
+    /**
+     * Closes the camera. [keepSettings] keeps the user's settings for the next open of the same
+     * camera (the screen was only covered); otherwise the next open starts from defaults.
+     */
+    fun close(keepSettings: Boolean = false, callback: (Result<Unit>) -> Unit) {
         desiredConfig = null
         orientation.disable()
         cameraHandler.post {
+            if (!keepSettings) settingsCameraId = null
             closeInternal("closed by app")
             mainHandler.post { callback(Result.success(Unit)) }
         }
@@ -142,6 +162,26 @@ class CameraEngine(
         val jpegOrientationDegrees = orientation.degrees
         cameraHandler.post { startCapture(jpegOrientationDegrees, callback) }
     }
+
+    /** Applies a partial settings update; replies with the settings actually applied. */
+    fun updateSettings(update: Map<String, Any?>, callback: (Result<Map<String, Any?>>) -> Unit) {
+        cameraHandler.post { applySettingsInternal(update, callback) }
+    }
+
+    /** Focus and meter at a normalized point of the upright preview (0..1). */
+    fun focusAt(x: Float, y: Float, callback: (Result<Map<String, Any?>>) -> Unit) = updateSettings(
+        mapOf("focusMode" to CameraSettings.FocusMode.POINT.wire, "focusPointX" to x, "focusPointY" to y, "aeAfLock" to false),
+        callback,
+    )
+
+    /** Back to continuous autofocus and whole-frame metering; releases AE/AF lock. */
+    fun resetFocus(callback: (Result<Map<String, Any?>>) -> Unit) = updateSettings(
+        mapOf(
+            "focusMode" to CameraSettings.FocusMode.CONTINUOUS.wire, "focusPointX" to null,
+            "focusPointY" to null, "aeAfLock" to false,
+        ),
+        callback,
+    )
 
     /** Activity lifecycle: the camera must be released whenever PoseCam is not in the foreground. */
     fun onActivityPaused() {
@@ -193,7 +233,11 @@ class CameraEngine(
 
     private fun buildPlan(config: OpenConfig): SessionPlan {
         val caps = capabilities(config.cameraId)
-        val still = CameraMath.selectStillSize(caps.jpegSizes, config.aspect)
+        val requested = config.stillSize
+        if (requested != null && requested !in caps.jpegSizes && requested !in caps.jpegHighResolutionSizes) {
+            throw CameraException(CameraErrorCode.INVALID_ARGUMENT, "Camera ${config.cameraId} does not offer ${requested} JPEG output")
+        }
+        val still = requested ?: CameraMath.selectStillSize(caps.jpegSizes, config.aspect)
             ?: throw CameraException(CameraErrorCode.SESSION_CONFIGURATION, "Camera ${config.cameraId} reports no JPEG output sizes")
         val preview = CameraMath.selectPreviewSize(caps.previewSizes, still)
             ?: throw CameraException(CameraErrorCode.SESSION_CONFIGURATION, "Camera ${config.cameraId} reports no preview sizes")
@@ -230,6 +274,14 @@ class CameraEngine(
         val gen = ++generation
         state = State.OPENING
         plan = sessionPlan
+        if (settingsCameraId != sessionPlan.config.cameraId) {
+            settings = CameraSettings()
+            derived = CaptureRequestFactory.Derived()
+            settingsCameraId = sessionPlan.config.cameraId
+        } else {
+            settings = runCatching { settings.validated(sessionPlan.caps) }.getOrElse { CameraSettings() }
+        }
+        liveIso = null; liveExposureNs = null; liveFocusDistance = null; liveAfState = null; liveAeState = null
         pendingOpen = callback
         emitState()
         Log.i(TAG, "Opening camera ${sessionPlan.config.cameraId}: still=${sessionPlan.stillSize} preview=${sessionPlan.previewSize}")
@@ -300,6 +352,22 @@ class CameraEngine(
 
                 override fun onConfigureFailed(s: CameraCaptureSession) {
                     if (gen != generation) return
+                    val caps = sessionPlan.caps
+                    val fallback = CameraMath.selectStillSize(caps.jpegSizes, sessionPlan.config.aspect)
+                    if (sessionPlan.stillSize !in caps.jpegSizes && fallback != null) {
+                        // High-resolution sizes are outside the guaranteed stream combinations.
+                        Log.w(TAG, "Session with ${sessionPlan.stillSize} rejected; falling back to $fallback")
+                        sendEvent(mapOf(
+                            "event" to "warning", "code" to "resolutionFallback",
+                            "message" to "${sessionPlan.stillSize} is not supported together with the preview on this camera; using $fallback.",
+                        ))
+                        jpegReader?.close()
+                        jpegReader = null
+                        val retry = sessionPlan.copy(stillSize = fallback)
+                        plan = retry
+                        createSession(gen, camera, retry)
+                        return
+                    }
                     fail(CameraException(CameraErrorCode.SESSION_CONFIGURATION, "The camera rejected the stream configuration"))
                 }
             },
@@ -314,20 +382,97 @@ class CameraEngine(
     }
 
     private fun startPreview(camera: CameraDevice, s: CameraCaptureSession, sessionPlan: SessionPlan) {
-        val builder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-            addTarget(sessionPlan.surface)
-            set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
-            set(CaptureRequest.CONTROL_AF_MODE, previewAfMode(sessionPlan.caps))
-            set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
-        }
+        val builder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(sessionPlan.surface) }
+        CaptureRequestFactory.apply(builder, settings, sessionPlan.caps, derived, sessionPlan.previewSize)
         previewBuilder = builder
         s.setRepeatingRequest(builder.build(), previewCallback, cameraHandler)
     }
 
-    private fun previewAfMode(caps: CameraCapabilities): Int = when {
-        CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE in caps.afModes -> CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE
-        CameraMetadata.CONTROL_AF_MODE_AUTO in caps.afModes -> CameraMetadata.CONTROL_AF_MODE_AUTO
-        else -> CameraMetadata.CONTROL_AF_MODE_OFF
+    // ------------------------------------------------------------------ settings (camera thread)
+
+    private fun applySettingsInternal(update: Map<String, Any?>, callback: (Result<Map<String, Any?>>) -> Unit) {
+        fun reply(r: Result<Map<String, Any?>>) = mainHandler.post { callback(r) }
+        val sessionPlan = plan
+        val s = session
+        val builder = previewBuilder
+        if (state != State.PREVIEWING || sessionPlan == null || s == null || builder == null) {
+            reply(Result.failure(CameraException(CameraErrorCode.INVALID_STATE, "Camera is not ready (state=${state.wire})")))
+            return
+        }
+        val caps = sessionPlan.caps
+        val old = settings
+        val oldDerived = derived
+        val next = try {
+            old.merge(update).validated(caps)
+        } catch (e: CameraException) {
+            reply(Result.failure(e))
+            return
+        }
+        val nextDerived = if (next.iso != old.iso || next.exposureNs != old.exposureNs) {
+            CaptureRequestFactory.derive(next, caps, liveIso, liveExposureNs)
+        } else oldDerived
+        try {
+            CaptureRequestFactory.apply(builder, next, caps, nextDerived, sessionPlan.previewSize)
+            s.setRepeatingRequest(builder.build(), previewCallback, cameraHandler)
+            val afControllable = next.focusMode != CameraSettings.FocusMode.MANUAL &&
+                builder.get(CaptureRequest.CONTROL_AF_MODE) != CameraMetadata.CONTROL_AF_MODE_OFF
+            when {
+                // New tap point: run a single AF scan there; AF_MODE_AUTO then holds focus.
+                next.focusMode == CameraSettings.FocusMode.POINT && update.containsKey("focusPointX") && caps.supportsTapToFocus ->
+                    sendAfTrigger(s, builder, CameraMetadata.CONTROL_AF_TRIGGER_START)
+                next.aeAfLock && !old.aeAfLock && afControllable ->
+                    sendAfTrigger(s, builder, CameraMetadata.CONTROL_AF_TRIGGER_START)
+                (!next.aeAfLock && old.aeAfLock || old.focusMode == CameraSettings.FocusMode.POINT &&
+                    next.focusMode == CameraSettings.FocusMode.CONTINUOUS) && afControllable ->
+                    sendAfTrigger(s, builder, CameraMetadata.CONTROL_AF_TRIGGER_CANCEL)
+            }
+            settings = next
+            derived = nextDerived
+            Log.d(TAG, "Settings applied: $next derived=$nextDerived")
+            reply(Result.success(appliedSettings()))
+        } catch (e: Exception) {
+            Log.e(TAG, "Applying settings failed; restoring previous settings", e)
+            runCatching {
+                CaptureRequestFactory.apply(builder, old, caps, oldDerived, sessionPlan.previewSize)
+                s.setRepeatingRequest(builder.build(), previewCallback, cameraHandler)
+            }.onFailure { Log.e(TAG, "Restoring previous settings failed", it) }
+            reply(Result.failure(CameraException(CameraErrorCode.SESSION_CONFIGURATION, "The camera could not apply this setting", e)))
+        }
+    }
+
+    private fun sendAfTrigger(s: CameraCaptureSession, builder: CaptureRequest.Builder, trigger: Int) {
+        builder.set(CaptureRequest.CONTROL_AF_TRIGGER, trigger)
+        s.capture(builder.build(), previewCallback, cameraHandler)
+        builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE)
+    }
+
+    private fun appliedSettings(): Map<String, Any?> {
+        val caps = plan?.caps
+        return settings.toMap() + mapOf(
+            "derivedIso" to derived.iso,
+            "derivedExposureNs" to derived.exposureNs,
+            "aeStrategy" to (caps?.let { CaptureRequestFactory.aeStrategy(settings, it).name.lowercase() } ?: "auto"),
+        )
+    }
+
+    private fun recordLive(result: CaptureResult) {
+        result.get(CaptureResult.SENSOR_SENSITIVITY)?.let { liveIso = it }
+        result.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { liveExposureNs = it }
+        result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let { liveFocusDistance = it }
+        liveAfState = result.get(CaptureResult.CONTROL_AF_STATE)
+        liveAeState = result.get(CaptureResult.CONTROL_AE_STATE)
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastExposureEventMs >= EXPOSURE_EVENT_INTERVAL_MS) {
+            lastExposureEventMs = now
+            sendEvent(mapOf(
+                "event" to "exposure",
+                "iso" to liveIso,
+                "exposureNs" to liveExposureNs,
+                "focusDistance" to liveFocusDistance?.toDouble(),
+                "afState" to liveAfState,
+                "aeState" to liveAeState,
+            ))
+        }
     }
 
     /** Releases session, device and readers. Safe to call in any state. Camera thread only. */
@@ -389,6 +534,12 @@ class CameraEngine(
         var stepStartedMs = startedMs
         var triggerSeen = false
 
+        /** Flash may fire: AE precapture is mandatory. */
+        var forcePrecapture = false
+
+        /** Auto exposure without lock: precapture if AE has not converged. */
+        var allowPrecapture = false
+
         fun enter(next: Step) {
             step = next
             stepStartedMs = SystemClock.elapsedRealtime()
@@ -423,16 +574,26 @@ class CameraEngine(
         sendEvent(mapOf("event" to "captureStarted"))
         cameraHandler.postDelayed(watchdog, CAPTURE_TIMEOUT_MS)
 
+        val st = settings
+        val autoExposure = CaptureRequestFactory.aeStrategy(st, sessionPlan.caps) == CaptureRequestFactory.AeStrategy.AUTO
+        pending.forcePrecapture = autoExposure && (st.flash == CameraSettings.FlashSetting.AUTO || st.flash == CameraSettings.FlashSetting.ON)
+        pending.allowPrecapture = autoExposure && !st.aeAfLock
+        // Lock focus for the shot only in continuous AF; a tapped point or AE/AF lock is already
+        // locked, and manual focus has nothing to lock.
         val afMode = builder.get(CaptureRequest.CONTROL_AF_MODE)
-        val afCanLock = afMode == CameraMetadata.CONTROL_AF_MODE_AUTO || afMode == CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+        val afCanLock = st.focusMode == CameraSettings.FocusMode.CONTINUOUS && !st.aeAfLock &&
+            (afMode == CameraMetadata.CONTROL_AF_MODE_AUTO || afMode == CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+        captureTriggeredAf = afCanLock
         try {
-            if (afCanLock) {
-                pending.enter(Step.WAITING_AF_LOCK)
-                builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START)
-                s.capture(builder.build(), previewCallback, cameraHandler)
-                builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE)
-            } else {
-                runPrecapture(pending, s, builder)
+            when {
+                afCanLock -> {
+                    pending.enter(Step.WAITING_AF_LOCK)
+                    builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START)
+                    s.capture(builder.build(), previewCallback, cameraHandler)
+                    builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE)
+                }
+                needsPrecapture(pending, liveAeState) -> runPrecapture(pending, s, builder)
+                else -> takeStill(pending, s)
             }
         } catch (e: Exception) {
             capture = null
@@ -440,6 +601,9 @@ class CameraEngine(
             restorePreview()
         }
     }
+
+    private fun needsPrecapture(pending: PendingCapture, aeState: Int?): Boolean =
+        pending.forcePrecapture || (pending.allowPrecapture && aeState != null && aeState != CaptureResult.CONTROL_AE_STATE_CONVERGED)
 
     private fun runPrecapture(pending: PendingCapture, s: CameraCaptureSession, builder: CaptureRequest.Builder) {
         pending.enter(Step.WAITING_PRECAPTURE)
@@ -450,6 +614,7 @@ class CameraEngine(
 
     private val previewCallback = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(s: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+            recordLive(result)
             val pending = capture ?: return
             if (pending.gen != generation) return
             try {
@@ -476,11 +641,7 @@ class CameraEngine(
                     afState == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED
                 if (!locked && !pending.stepTimedOut(AF_TIMEOUT_MS)) return
                 if (!locked) Log.w(TAG, "AF lock timed out (afState=$afState); capturing anyway")
-                if (aeState == null || aeState == CaptureResult.CONTROL_AE_STATE_CONVERGED) {
-                    takeStill(pending, s)
-                } else {
-                    runPrecapture(pending, s, builder)
-                }
+                if (needsPrecapture(pending, aeState)) runPrecapture(pending, s, builder) else takeStill(pending, s)
             }
             Step.WAITING_PRECAPTURE -> {
                 if (request.get(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER) == CameraMetadata.CONTROL_AE_PRECAPTURE_TRIGGER_START) pending.triggerSeen = true
@@ -504,14 +665,12 @@ class CameraEngine(
         val camera = device ?: throw IllegalStateException("No camera device")
         val reader = jpegReader ?: throw IllegalStateException("No JPEG reader")
         val sessionPlan = plan ?: throw IllegalStateException("No session plan")
-        val preview = previewBuilder ?: throw IllegalStateException("No preview request")
         pending.enter(Step.CAPTURING_STILL)
         val caps = sessionPlan.caps
         val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
             addTarget(reader.surface)
-            set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
-            set(CaptureRequest.CONTROL_AF_MODE, preview.get(CaptureRequest.CONTROL_AF_MODE))
-            set(CaptureRequest.CONTROL_AE_MODE, preview.get(CaptureRequest.CONTROL_AE_MODE))
+            // Same zoom/exposure/focus/WB/flash as the preview the user composed with.
+            CaptureRequestFactory.apply(this, settings, caps, derived, sessionPlan.previewSize)
             set(CaptureRequest.JPEG_ORIENTATION, pending.jpegOrientation)
             set(CaptureRequest.JPEG_QUALITY, JPEG_QUALITY)
             // The HAL's own highest-quality processing modes, when offered. No extra filtering.
@@ -597,9 +756,13 @@ class CameraEngine(
         val builder = previewBuilder
         if (s != null && builder != null) {
             try {
-                builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_CANCEL)
-                s.capture(builder.build(), null, cameraHandler)
-                builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE)
+                // Only undo the AF lock this capture took; a user's tap point / lock stays.
+                if (captureTriggeredAf) {
+                    builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_CANCEL)
+                    s.capture(builder.build(), null, cameraHandler)
+                    builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE)
+                    captureTriggeredAf = false
+                }
                 s.setRepeatingRequest(builder.build(), previewCallback, cameraHandler)
             } catch (e: Exception) {
                 fail(CameraException(CameraErrorCode.CAMERA_DEVICE, "Could not resume preview after capture", e))
@@ -631,6 +794,7 @@ class CameraEngine(
         "sensorOrientation" to sessionPlan.caps.sensorOrientation,
         "facing" to sessionPlan.caps.facing.wire,
         "handlesCropAndRotation" to (surfaceProducer?.handlesCropAndRotation() ?: true),
+        "settings" to appliedSettings(),
     )
 
     private fun emitState(info: Map<String, Any?>? = null) {
@@ -675,6 +839,7 @@ class CameraEngine(
         private const val AE_TIMEOUT_MS = 1500L
         private const val CAPTURE_TIMEOUT_MS = 10_000L
         private const val CLOSE_WAIT_MS = 3000L
+        private const val EXPOSURE_EVENT_INTERVAL_MS = 250L
     }
 }
 

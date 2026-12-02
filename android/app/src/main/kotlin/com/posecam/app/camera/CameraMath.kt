@@ -79,6 +79,73 @@ object CameraMath {
         return ((sensorOrientation + signed) % 360 + 360) % 360
     }
 
+    /** Integer rectangle (left, top, right, bottom), exclusive right/bottom, like android.graphics.Rect. */
+    data class IRect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        val width get() = right - left
+        val height get() = bottom - top
+    }
+
+    /**
+     * Digital-zoom crop for SCALER_CROP_REGION (devices without CONTROL_ZOOM_RATIO): a centered
+     * rect of the active array, 1/zoom of its size.
+     */
+    fun cropRegionForZoom(activeWidth: Int, activeHeight: Int, zoom: Float): IRect {
+        val z = maxOf(1f, zoom)
+        val w = (activeWidth / z).toInt()
+        val h = (activeHeight / z).toInt()
+        val l = (activeWidth - w) / 2
+        val t = (activeHeight - h) / 2
+        return IRect(l, t, l + w, t + h)
+    }
+
+    /**
+     * Maps a tap on the upright, unmirrored preview (normalized 0..1) to a metering rectangle in
+     * the coordinate system the 3A regions use.
+     *
+     * - Undo the display rotation (the preview is the sensor image rotated clockwise by
+     *   [sensorOrientation]).
+     * - The preview stream may be an aspect crop of [field] (e.g. 16:9 from a 4:3 sensor): the
+     *   HAL takes the largest centered crop of the field with the stream's aspect.
+     * - [field] is the active array, or the digital-zoom crop region on devices using
+     *   SCALER_CROP_REGION. With CONTROL_ZOOM_RATIO the regions are relative to the zoomed field,
+     *   which is again the full active-array coordinate space, so pass the active array.
+     *
+     * [streamWidth]/[streamHeight] are in sensor orientation. Returns a square of [sizeFraction]
+     * of the stream's short side, clamped inside the field.
+     */
+    fun meteringRect(
+        u: Float, v: Float,
+        sensorOrientation: Int,
+        field: IRect,
+        streamWidth: Int, streamHeight: Int,
+        sizeFraction: Float = 0.15f,
+    ): IRect {
+        // 1. Display (upright) normalized -> sensor normalized.
+        val (sx, sy) = when (((sensorOrientation % 360) + 360) % 360) {
+            90 -> v to (1f - u)
+            180 -> (1f - u) to (1f - v)
+            270 -> (1f - v) to u
+            else -> u to v
+        }
+        // 2. Stream's centered aspect crop of the field.
+        val fieldAspect = field.width.toFloat() / field.height
+        val streamAspect = streamWidth.toFloat() / streamHeight
+        val (cw, ch) = if (streamAspect > fieldAspect) {
+            field.width.toFloat() to field.width / streamAspect
+        } else {
+            field.height * streamAspect to field.height.toFloat()
+        }
+        val cl = field.left + (field.width - cw) / 2
+        val ct = field.top + (field.height - ch) / 2
+        // 3. Square around the point, clamped to the field.
+        val cx = cl + sx.coerceIn(0f, 1f) * cw
+        val cy = ct + sy.coerceIn(0f, 1f) * ch
+        val half = (minOf(cw, ch) * sizeFraction / 2).coerceAtLeast(1f)
+        val l = (cx - half).coerceIn(field.left.toFloat(), (field.right - 2 * half))
+        val t = (cy - half).coerceIn(field.top.toFloat(), (field.bottom - 2 * half))
+        return IRect(l.toInt(), t.toInt(), (l + 2 * half).toInt(), (t + 2 * half).toInt())
+    }
+
     /** 35mm-equivalent focal length from a focal length and the sensor's physical size (mm). */
     fun equivalentFocalLength(focalLengthMm: Float, sensorWidthMm: Float, sensorHeightMm: Float): Float {
         val diagonal = kotlin.math.sqrt(sensorWidthMm * sensorWidthMm + sensorHeightMm * sensorHeightMm)

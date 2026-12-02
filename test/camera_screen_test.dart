@@ -36,7 +36,7 @@ void main() {
     await pumpCamera(tester, service);
     expect(find.byType(Texture), findsOneWidget);
     expect(find.text('Back · 24mm'), findsOneWidget);
-    expect(find.text('4080 × 3060'), findsOneWidget);
+    expect(find.text('4080 × 3060 · 12.5 MP'), findsOneWidget);
     expect(captureButton(tester).enabled, isTrue);
   });
 
@@ -85,7 +85,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.calls.last, 'open:0:16:9');
     expect(find.text('16:9'), findsOneWidget);
-    expect(find.text('4080 × 2296'), findsOneWidget);
+    expect(find.text('4080 × 2296 · 9.4 MP'), findsOneWidget);
   });
 
   testWidgets('permission denied shows grant action that retries', (tester) async {

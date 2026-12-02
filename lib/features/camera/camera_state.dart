@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 
 import '../../core/errors/camera_error.dart';
 import 'camera_models.dart';
@@ -40,6 +41,10 @@ class CameraState {
     this.pendingSaves = 0,
     this.lastCapture,
     this.deviceOrientation = 0,
+    this.settings = const CameraSettings(),
+    this.exposure,
+    this.stillSize,
+    this.countdown,
   });
 
   final CameraStatus status;
@@ -60,6 +65,18 @@ class CameraState {
   /// Physical device rotation (0/90/180/270) for rotating icons in the portrait-locked UI.
   final int deviceOrientation;
 
+  /// Settings the engine reports as applied.
+  final CameraSettings settings;
+
+  /// Latest live ISO / shutter / focus values from the camera.
+  final LiveExposure? exposure;
+
+  /// Explicitly chosen capture resolution (sensor orientation); null = largest of [aspect].
+  final Size? stillSize;
+
+  /// Seconds left on the self-timer, null when no countdown is running.
+  final int? countdown;
+
   CameraInfo? get selectedCamera {
     for (final c in cameras) {
       if (c.id == cameraId) return c;
@@ -67,10 +84,11 @@ class CameraState {
     return null;
   }
 
-  bool get canCapture => status == CameraStatus.ready;
+  bool get canCapture => status == CameraStatus.ready && countdown == null;
 
   /// Switching/aspect changes are allowed while previewing (not mid-capture).
-  bool get canReconfigure => status == CameraStatus.ready || status == CameraStatus.error || status == CameraStatus.closed;
+  bool get canReconfigure =>
+      countdown == null && (status == CameraStatus.ready || status == CameraStatus.error || status == CameraStatus.closed);
 
   bool get hasFrontAndBack =>
       cameras.any((c) => c.facing == CameraFacing.front) && cameras.any((c) => c.facing != CameraFacing.front);
@@ -85,6 +103,10 @@ class CameraState {
     int? pendingSaves,
     Object? lastCapture = _keep,
     int? deviceOrientation,
+    CameraSettings? settings,
+    Object? exposure = _keep,
+    Object? stillSize = _keep,
+    Object? countdown = _keep,
   }) =>
       CameraState(
         status: status ?? this.status,
@@ -96,6 +118,10 @@ class CameraState {
         pendingSaves: pendingSaves ?? this.pendingSaves,
         lastCapture: identical(lastCapture, _keep) ? this.lastCapture : lastCapture as CaptureResult?,
         deviceOrientation: deviceOrientation ?? this.deviceOrientation,
+        settings: settings ?? this.settings,
+        exposure: identical(exposure, _keep) ? this.exposure : exposure as LiveExposure?,
+        stillSize: identical(stillSize, _keep) ? this.stillSize : stillSize as Size?,
+        countdown: identical(countdown, _keep) ? this.countdown : countdown as int?,
       );
 
   @override

@@ -1,7 +1,7 @@
 # PoseCam — Technical Plan & Architecture
 
-Status: Phase 4 complete (native Camera2 engine, Flutter camera screen, reference photo
-picker and overlay engine). This document is the living architecture
+Status: Phase 5 complete (native Camera2 engine, camera screen, reference overlay,
+professional camera controls). This document is the living architecture
 reference; sections are updated as each phase lands. Test evidence: docs/VERIFICATION.md.
 
 ---
@@ -251,7 +251,7 @@ file contents.
 
 ## 6. Project structure
 
-Current (Phase 4). Files marked *planned* arrive in later phases.
+Current (Phase 5). Files marked *planned* arrive in later phases.
 
 ```
 android/app/src/main/kotlin/com/posecam/app/
@@ -264,7 +264,8 @@ android/app/src/main/kotlin/com/posecam/app/
     CameraMath.kt            pure size selection / orientation / focal-length math (unit tested)
     OrientationTracker.kt    accelerometer rotation -> JPEG_ORIENTATION
     CameraErrors.kt          closed error-code set shared with Dart
-    CaptureRequestFactory.kt, CameraSettings.kt   planned (Phase 5 manual controls)
+    CameraSettings.kt        user settings + validation against capabilities (clamp / reject)
+    CaptureRequestFactory.kt settings -> CaptureRequest keys (preview and still), AE strategy
   media/
     MediaSaver.kt            MediaStore Pictures/PoseCam, IS_PENDING, unique names
     ReferenceImageStore.kt   picked image -> upright private copy (long edge <= 2560 px), recents
@@ -274,7 +275,9 @@ lib/
   main.dart                  portrait lock, theme
   core/theme/app_theme.dart
   core/errors/camera_error.dart   error codes + user-facing messages
-  core/navigation.dart       app-wide RouteObserver (camera released while covered)
+  core/navigation.dart       app-wide RouteObserver<PageRoute> (camera released while covered)
+  core/preferences.dart      grid + timer (shared_preferences)
+  core/utils/camera_format.dart    shutter/EV/focus/zoom formatting, ISO and shutter stops
   features/home/home_screen.dart
   features/camera/
     camera_models.dart       typed capability/open/capture/event models
@@ -285,6 +288,8 @@ lib/
     camera_screen.dart       camera UI (top bar, preview, status overlays, shutter)
     widgets/camera_preview.dart   Texture + rotation (PreviewTransform), fitPreviewRect
     widgets/capture_button.dart
+    widgets/camera_controls.dart     zoom presets, flash, PRO panel, timer/grid/resolution panel
+    widgets/preview_overlays.dart    composition grid, focus indicator, countdown
     overlay/overlay_controller.dart  overlay state + resolution-independent transform math
     overlay/reference_overlay.dart   overlay drawing, gesture layer, full-screen reference
     overlay/overlay_controls.dart    visibility / opacity / lock / reset / full-screen row
@@ -300,6 +305,40 @@ test_driver/integration_test.dart   host driver: grants CAMERA over adb, then ru
 (Android already has a `CameraManager` class, and the preview is one session output).
 `StillCapture.kt` is folded in too: the capture sequence shares the session's state machine
 and threading, and splitting it would mean sharing all of that mutable state across files.
+
+### Phase 5 implementation notes
+- **One request builder.** `CaptureRequestFactory.apply` sets zoom, AE, AF, AWB, flash, OIS for
+  both the repeating preview and the still request, so the photo uses exactly the settings the
+  user composed with. Still-only additions: JPEG orientation/quality, HQ NR/edge.
+- **Validation before requests.** `CameraSettings.validated(caps)` clamps numeric values to the
+  camera's ranges and throws `unsupported` (with a user-facing message) for features the
+  camera lacks. If applying a valid request still fails, the previous settings are restored.
+- **AE strategy.** Auto; ISO-priority / shutter-priority via Android 16
+  `CONTROL_AE_PRIORITY_MODE` when advertised; otherwise full manual (`AE_MODE_OFF`), where a
+  single manual value freezes the other at the current auto value. The frozen value is
+  reported to the UI ("1/474 fixed") rather than presented as automatic. AE-driven flash is
+  refused in manual exposure; torch is allowed.
+- **Focus.** Continuous AF by default; tap = `AF_MODE_AUTO` + AF/AE regions + one trigger
+  (focus held until reset); long-press = tap + AE/AF lock; manual = `AF_MODE_OFF` +
+  `LENS_FOCUS_DISTANCE`. Capture only takes its own AF lock in continuous mode and only cancels
+  the lock it took, so a tapped point or user lock survives the shot. Tap coordinates are mapped
+  to sensor space accounting for sensor orientation, the stream's aspect crop and (pre-API-30)
+  the digital-zoom crop region.
+- **Zoom.** `CONTROL_ZOOM_RATIO` (lets the HAL switch physical lenses) on API 30+, else
+  `SCALER_CROP_REGION`. EIS is turned off where possible to keep preview framing == photo.
+- **White balance.** Presets limited to `CONTROL_AWB_AVAILABLE_MODES`; Kelvin only through
+  Android 16 CCT colour correction where `COLOR_CORRECTION_AVAILABLE_MODES` includes CCT. An
+  RGGB-gain approximation was rejected: it is sensor-tuning dependent and would misrepresent
+  colour.
+- **Settings lifetime.** Kept across pause/resume, aspect/resolution changes and covered
+  screens; reset when switching camera or closing the camera screen.
+- **Throughput.** Dart coalesces settings updates (one in flight, later changes merged), so
+  slider drags and pinch zoom never queue stale requests. Live ISO/shutter/focus/AF state are
+  streamed from `CaptureResult` at 4 Hz for readouts.
+- **No popups over the camera.** Pro and settings panels are in-screen; the route observer
+  only counts page routes, so menus and dialogs never release the camera.
+- **Not implemented:** ultra-high-resolution sensor pixel mode (`SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION`,
+  e.g. full 50/200 MP on quad-Bayer sensors); RAW/DNG arrives in Phase 6.
 
 ### Phase 4 implementation notes
 - **Front camera is unmirrored** (product decision, 2026-12-03): the preview shows exactly what

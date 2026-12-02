@@ -53,10 +53,28 @@ data class CameraCapabilities(
     val maxAfRegions: Int,
     val maxAeRegions: Int,
     val activeArraySize: android.graphics.Rect?,
+    /** CONTROL_AE_AVAILABLE_PRIORITY_MODES (API 36+): ISO-priority / shutter-priority AE. */
+    val aePriorityModes: List<Int> = emptyList(),
+    /** COLOR_CORRECTION_AVAILABLE_MODES (API 36+). */
+    val colorCorrectionModes: List<Int> = emptyList(),
+    /** Kelvin range for CCT white balance (API 36+), null if unsupported. */
+    val colorTemperatureRange: IntRange? = null,
 ) {
     enum class Facing(val wire: String) { BACK("back"), FRONT("front"), EXTERNAL("external") }
 
     val frontFacing: Boolean get() = facing == Facing.FRONT
+
+    val supportsIsoPriority: Boolean get() = PRIORITY_SENSITIVITY in aePriorityModes
+    val supportsExposurePriority: Boolean get() = PRIORITY_EXPOSURE_TIME in aePriorityModes
+
+    /** LENS_FOCUS_DISTANCE is only meaningful with a focusable lens and AF_MODE_OFF. */
+    val supportsManualFocus: Boolean get() = minFocusDistanceDiopters > 0f && CameraMetadata.CONTROL_AF_MODE_OFF in afModes
+
+    /** Tap to focus needs single-shot AF and at least one AF metering region. */
+    val supportsTapToFocus: Boolean get() = maxAfRegions > 0 && CameraMetadata.CONTROL_AF_MODE_AUTO in afModes
+
+    /** Tap to meter (exposure region) without AF regions, e.g. fixed-focus front cameras. */
+    val supportsTapToMeter: Boolean get() = maxAeRegions > 0
 
     /** Largest JPEG size including high-resolution (non-burst) sizes. */
     val maxJpegSize: Dim? get() = (jpegSizes + jpegHighResolutionSizes).maxByOrNull { it.area }
@@ -97,9 +115,18 @@ data class CameraCapabilities(
         "maxDigitalZoom" to maxDigitalZoom.toDouble(),
         "maxAfRegions" to maxAfRegions,
         "maxAeRegions" to maxAeRegions,
+        "supportsIsoPriority" to supportsIsoPriority,
+        "supportsExposurePriority" to supportsExposurePriority,
+        "supportsManualFocus" to supportsManualFocus,
+        "supportsTapToFocus" to supportsTapToFocus,
+        "supportsTapToMeter" to supportsTapToMeter,
+        "colorTemperatureRange" to colorTemperatureRange?.let { listOf(it.first, it.last) },
     )
 
     companion object {
+        const val PRIORITY_SENSITIVITY = 1 // CONTROL_AE_PRIORITY_MODE_SENSOR_SENSITIVITY_PRIORITY
+        const val PRIORITY_EXPOSURE_TIME = 2 // CONTROL_AE_PRIORITY_MODE_SENSOR_EXPOSURE_TIME_PRIORITY
+
         fun from(id: String, c: CameraCharacteristics): CameraCapabilities {
             val map: StreamConfigurationMap? = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet() ?: emptySet()
@@ -117,6 +144,15 @@ data class CameraCapabilities(
                 (map?.getOutputSizes(ImageFormat.RAW_SENSOR)?.isNotEmpty() == true)
             val manualSensor = REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR in caps
             val pixelArray = c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+            val priorityModes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_PRIORITY_MODES)?.toList() ?: emptyList()
+            } else emptyList()
+            // ISO / exposure ranges are needed for manual sensor control and for priority AE.
+            val isoControllable = manualSensor || PRIORITY_SENSITIVITY in priorityModes
+            val exposureControllable = manualSensor || PRIORITY_EXPOSURE_TIME in priorityModes
+            val ccModes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                c.get(CameraCharacteristics.COLOR_CORRECTION_AVAILABLE_MODES)?.toList() ?: emptyList()
+            } else emptyList()
             val zoomRange = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.let { it.lower..it.upper }
             } else null
@@ -139,8 +175,8 @@ data class CameraCapabilities(
                 supportsRaw = supportsRaw,
                 supportsManualSensor = manualSensor,
                 supportsManualPostProcessing = REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING in caps,
-                isoRange = if (manualSensor) c.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)?.let { it.lower..it.upper } else null,
-                exposureTimeRangeNs = if (manualSensor) c.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)?.let { it.lower..it.upper } else null,
+                isoRange = if (isoControllable) c.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)?.let { it.lower..it.upper } else null,
+                exposureTimeRangeNs = if (exposureControllable) c.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)?.let { it.lower..it.upper } else null,
                 exposureCompensationRange = c.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
                     ?.let { it.lower..it.upper }?.takeIf { it.first < it.last },
                 exposureCompensationStep = c.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toDouble(),
@@ -163,6 +199,13 @@ data class CameraCapabilities(
                 maxAfRegions = c.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0,
                 maxAeRegions = c.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0,
                 activeArraySize = c.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE),
+                aePriorityModes = priorityModes,
+                colorCorrectionModes = ccModes,
+                colorTemperatureRange = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+                    CameraMetadata.COLOR_CORRECTION_MODE_CCT in ccModes
+                ) {
+                    c.get(CameraCharacteristics.COLOR_CORRECTION_COLOR_TEMPERATURE_RANGE)?.let { it.lower..it.upper }
+                } else null,
             )
         }
 

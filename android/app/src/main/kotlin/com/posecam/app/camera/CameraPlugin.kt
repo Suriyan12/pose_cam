@@ -111,9 +111,27 @@ class CameraPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
                     val cameraId = call.argument<String>("cameraId")
                         ?: return result.error(CameraErrorCode.INVALID_ARGUMENT.wire, "cameraId is required", null)
                     val aspect = CaptureAspect.fromWire(call.argument<String>("aspect"))
-                    engine.open(CameraEngine.OpenConfig(cameraId, aspect)) { it.reply(result) }
+                    val w = call.argument<Number>("stillWidth")?.toInt()
+                    val h = call.argument<Number>("stillHeight")?.toInt()
+                    val still = if (w != null && h != null) Dim(w, h) else null
+                    engine.open(CameraEngine.OpenConfig(cameraId, aspect, still)) { it.reply(result) }
                 }
-                "close" -> engine.close { it.reply(result) { null } }
+                "updateSettings" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val update = call.arguments as? Map<String, Any?>
+                        ?: return result.error(CameraErrorCode.INVALID_ARGUMENT.wire, "settings map required", null)
+                    engine.updateSettings(update) { it.reply(result) }
+                }
+                "focusAt" -> {
+                    val x = call.argument<Number>("x")?.toFloat()
+                    val y = call.argument<Number>("y")?.toFloat()
+                    if (x == null || y == null || x !in 0f..1f || y !in 0f..1f) {
+                        return result.error(CameraErrorCode.INVALID_ARGUMENT.wire, "x and y must be within 0..1", null)
+                    }
+                    engine.focusAt(x, y) { it.reply(result) }
+                }
+                "resetFocus" -> engine.resetFocus { it.reply(result) }
+                "close" -> engine.close(call.argument<Boolean>("keepSettings") == true) { it.reply(result) { null } }
                 "capture" -> engine.capture { it.reply(result) }
                 else -> result.notImplemented()
             }

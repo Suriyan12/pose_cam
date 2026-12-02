@@ -1,0 +1,525 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/preferences.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/camera_format.dart';
+import '../camera_controller.dart';
+import '../camera_models.dart';
+import '../camera_state.dart';
+
+const _chipText = TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.2);
+
+class _Pill extends StatelessWidget {
+  const _Pill({required this.label, required this.selected, required this.onTap, super.key});
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 3),
+    child: Material(
+      color: selected ? PoseCamColors.primary : PoseCamColors.surface,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Text(
+            label,
+            style: _chipText.copyWith(
+              color: selected ? PoseCamColors.black : (onTap == null ? PoseCamColors.secondary : PoseCamColors.primary),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+// ------------------------------------------------------------------ zoom
+
+/// Zoom presets within the camera's real zoom range (e.g. 0.6×, 1×, 2×, 5×) and the current value.
+class ZoomBar extends StatelessWidget {
+  const ZoomBar({super.key, required this.state, required this.controller});
+
+  final CameraState state;
+  final CameraController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final cam = state.selectedCamera;
+    if (cam == null || !cam.supportsZoom) return const SizedBox(height: 40);
+    final current = state.settings.zoomRatio;
+    final presets = <double>{
+      if (cam.minZoom < 0.95) cam.minZoom,
+      1,
+      for (final z in [2.0, 3.0, 5.0, 10.0])
+        if (z <= cam.maxZoom + 1e-3) z,
+    }.toList()..sort();
+    final nearPreset = presets.any((p) => (p - current).abs() < 0.05);
+    return SizedBox(
+      height: 40,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (final z in presets)
+            _Pill(
+              key: ValueKey('zoom_$z'),
+              label: (z - current).abs() < 0.05 ? CameraFormat.zoom(current) : CameraFormat.zoom(z),
+              selected: (z - current).abs() < 0.05,
+              onTap: state.status == CameraStatus.ready ? () => controller.setZoom(z) : null,
+            ),
+          if (!nearPreset)
+            Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: Text(
+                CameraFormat.zoom(current),
+                key: const Key('zoomValue'),
+                style: _chipText.copyWith(color: PoseCamColors.accent),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------ flash
+
+class FlashButton extends StatelessWidget {
+  const FlashButton({super.key, required this.state, required this.controller, required this.icon});
+
+  final CameraState state;
+  final CameraController controller;
+
+  /// Wraps the icon (for rotation with the device).
+  final Widget Function(Widget) icon;
+
+  /// Flash modes this camera can use right now (AE-driven flash needs auto exposure).
+  static List<FlashSetting> available(CameraInfo cam, CameraSettings s) => [
+    FlashSetting.off,
+    if (!s.manualExposure && cam.aeModes.contains(2)) FlashSetting.auto,
+    if (!s.manualExposure && cam.aeModes.contains(3)) FlashSetting.on,
+    FlashSetting.torch,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final cam = state.selectedCamera;
+    if (cam == null || !cam.hasFlash) return const SizedBox.shrink();
+    final current = state.settings.flash;
+    final modes = available(cam, state.settings);
+    final iconData = switch (current) {
+      FlashSetting.off => Icons.flash_off,
+      FlashSetting.auto => Icons.flash_auto,
+      FlashSetting.on => Icons.flash_on,
+      FlashSetting.torch => Icons.flashlight_on_outlined,
+    };
+    return IconButton(
+      key: const Key('flashButton'),
+      tooltip: 'Flash: ${current.name}',
+      onPressed: state.status == CameraStatus.ready
+          ? () {
+              final i = modes.indexOf(current);
+              controller.setFlash(modes[(i + 1) % modes.length]);
+            }
+          : null,
+      icon: icon(Icon(iconData, color: current == FlashSetting.off ? null : PoseCamColors.accent)),
+    );
+  }
+}
+
+// ------------------------------------------------------------------ pro panel
+
+enum ProTab { ev, iso, shutter, focus, wb }
+
+/// Manual controls. A tab is only shown when the open camera actually supports it.
+class ProControlsPanel extends StatefulWidget {
+  const ProControlsPanel({super.key, required this.state, required this.controller});
+
+  final CameraState state;
+  final CameraController controller;
+
+  static List<ProTab> supportedTabs(CameraInfo cam) => [
+    if (cam.supportsExposureCompensation) ProTab.ev,
+    if (cam.supportsManualIso && cam.isoRange != null) ProTab.iso,
+    if (cam.supportsManualShutter && cam.exposureTimeRangeNs != null) ProTab.shutter,
+    if (cam.supportsManualFocus) ProTab.focus,
+    if (cam.whiteBalancePresets.length > 1 || cam.colorTemperatureRange != null) ProTab.wb,
+  ];
+
+  @override
+  State<ProControlsPanel> createState() => _ProControlsPanelState();
+}
+
+class _ProControlsPanelState extends State<ProControlsPanel> {
+  ProTab? _tab;
+
+  // Values shown while a slider is being dragged (the engine's applied value arrives after).
+  double? _dragEv;
+  double? _dragFocus;
+  double? _dragKelvin;
+
+  @override
+  Widget build(BuildContext context) {
+    final cam = widget.state.selectedCamera;
+    if (cam == null) return const SizedBox.shrink();
+    final tabs = ProControlsPanel.supportedTabs(cam);
+    if (tabs.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.all(12),
+        child: Text(
+          'This camera does not expose manual controls to apps.',
+          key: Key('noManualControls'),
+          style: TextStyle(color: PoseCamColors.secondary, fontSize: 12),
+        ),
+      );
+    }
+    final tab = tabs.contains(_tab) ? _tab! : tabs.first;
+    final s = widget.state.settings;
+    final enabled = widget.state.status == CameraStatus.ready;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: 36,
+          child: SingleChildScrollView(
+            key: const Key('proTabs'),
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                for (final t in tabs)
+                  _Pill(
+                    key: ValueKey('proTab_${t.name}'),
+                    label: _tabLabel(t, s, cam),
+                    selected: t == tab,
+                    onTap: () => setState(() => _tab = t),
+                  ),
+                if (cam.supportsTapToFocus || cam.supportsTapToMeter)
+                  _Pill(
+                    key: const Key('aeAfLock'),
+                    label: s.aeAfLock ? 'AE/AF LOCKED' : 'AE/AF LOCK',
+                    selected: s.aeAfLock,
+                    onTap: enabled ? () => widget.controller.setAeAfLock(!s.aeAfLock) : null,
+                  ),
+              ],
+            ),
+          ),
+        ),
+        SizedBox(height: 52, child: _content(tab, cam, s, enabled)),
+      ],
+    );
+  }
+
+  String _tabLabel(ProTab t, CameraSettings s, CameraInfo cam) => switch (t) {
+    ProTab.ev => 'EV ${CameraFormat.ev(s.evIndex, cam.exposureCompensationStep ?? 0)}',
+    ProTab.iso => s.iso != null ? 'ISO ${s.iso}' : (s.derivedIso != null ? 'ISO ${s.derivedIso} fixed' : 'ISO Auto'),
+    ProTab.shutter =>
+      s.exposureNs != null
+          ? CameraFormat.shutter(s.exposureNs!)
+          : (s.derivedExposureNs != null ? '${CameraFormat.shutter(s.derivedExposureNs!)} fixed' : 'Shutter Auto'),
+    ProTab.focus => s.focusMode == FocusMode.manual ? 'MF ${CameraFormat.focusDistance(s.focusDistance ?? 0)}' : 'AF',
+    ProTab.wb => s.kelvin != null ? CameraFormat.kelvin(s.kelvin!) : 'WB ${AwbMode.label(s.awbMode)}',
+  };
+
+  Widget _content(ProTab tab, CameraInfo cam, CameraSettings s, bool enabled) {
+    final c = widget.controller;
+    switch (tab) {
+      case ProTab.ev:
+        final r = cam.exposureCompensationRange!;
+        return Slider(
+          key: const Key('evSlider'),
+          min: r[0].toDouble(),
+          max: r[1].toDouble(),
+          divisions: r[1] - r[0],
+          value: (_dragEv ?? s.evIndex.toDouble()).clamp(r[0].toDouble(), r[1].toDouble()),
+          label: CameraFormat.ev((_dragEv ?? s.evIndex.toDouble()).round(), cam.exposureCompensationStep!),
+          onChanged: enabled && !s.manualExposure ? (v) => setState(() => _dragEv = v) : null,
+          onChangeEnd: (v) {
+            setState(() => _dragEv = null);
+            c.setEv(v.round());
+          },
+        );
+      case ProTab.iso:
+        final stops = CameraFormat.isoStops(cam.isoRange![0], cam.isoRange![1]);
+        return _StopList(
+          keyPrefix: 'iso',
+          autoSelected: s.iso == null,
+          autoLabel: widget.state.exposure?.iso != null && s.iso == null
+              ? 'Auto (${widget.state.exposure!.iso})'
+              : 'Auto',
+          values: stops,
+          selected: s.iso,
+          live: widget.state.exposure?.iso,
+          label: (v) => '$v',
+          onAuto: enabled ? () => c.setIso(null) : null,
+          onSelect: enabled ? (v) => c.setIso(v) : null,
+        );
+      case ProTab.shutter:
+        final stops = CameraFormat.shutterStops(cam.exposureTimeRangeNs![0], cam.exposureTimeRangeNs![1]);
+        final live = widget.state.exposure?.exposureNs;
+        return _StopList(
+          keyPrefix: 'shutter',
+          autoSelected: s.exposureNs == null,
+          autoLabel: live != null && s.exposureNs == null ? 'Auto (${CameraFormat.shutter(live)})' : 'Auto',
+          values: stops,
+          selected: s.exposureNs,
+          live: live,
+          label: CameraFormat.shutter,
+          onAuto: enabled ? () => c.setShutter(null) : null,
+          onSelect: enabled ? (v) => c.setShutter(v) : null,
+        );
+      case ProTab.focus:
+        final maxD = cam.minFocusDistanceDiopters;
+        // Slider runs near (left) → infinity (right).
+        final current = _dragFocus ?? (s.focusMode == FocusMode.manual ? 1 - (s.focusDistance ?? 0) / maxD : 1.0);
+        return Row(
+          children: [
+            _Pill(
+              key: const Key('autoFocus'),
+              label: 'AF',
+              selected: s.focusMode != FocusMode.manual,
+              onTap: enabled ? c.resetFocus : null,
+            ),
+            Expanded(
+              child: Slider(
+                key: const Key('focusSlider'),
+                value: current.clamp(0.0, 1.0),
+                label: CameraFormat.focusDistance((1 - current) * maxD),
+                onChanged: enabled ? (v) => setState(() => _dragFocus = v) : null,
+                onChangeEnd: (v) {
+                  setState(() => _dragFocus = null);
+                  c.setManualFocus((1 - v) * maxD);
+                },
+              ),
+            ),
+            SizedBox(
+              width: 52,
+              child: Text(
+                s.focusMode == FocusMode.manual || _dragFocus != null
+                    ? CameraFormat.focusDistance((1 - current) * maxD)
+                    : 'Auto',
+                style: _chipText.copyWith(color: PoseCamColors.secondary),
+              ),
+            ),
+          ],
+        );
+      case ProTab.wb:
+        final kr = cam.colorTemperatureRange;
+        return Row(
+          children: [
+            Expanded(
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                children: [
+                  for (final m in cam.whiteBalancePresets)
+                    _Pill(
+                      key: ValueKey('wb_$m'),
+                      label: AwbMode.label(m),
+                      selected: s.kelvin == null && s.awbMode == m,
+                      onTap: enabled ? () => c.setWhiteBalance(m) : null,
+                    ),
+                  if (kr != null)
+                    _Pill(
+                      key: const Key('wb_kelvin'),
+                      label: s.kelvin != null ? CameraFormat.kelvin(s.kelvin!) : 'Kelvin',
+                      selected: s.kelvin != null,
+                      onTap: enabled ? () => c.setKelvin(s.kelvin ?? ((kr[0] + kr[1]) ~/ 2)) : null,
+                    ),
+                ],
+              ),
+            ),
+            if (kr != null && s.kelvin != null)
+              SizedBox(
+                width: 150,
+                child: Slider(
+                  key: const Key('kelvinSlider'),
+                  min: kr[0].toDouble(),
+                  max: kr[1].toDouble(),
+                  value: (_dragKelvin ?? s.kelvin!.toDouble()).clamp(kr[0].toDouble(), kr[1].toDouble()),
+                  onChanged: enabled ? (v) => setState(() => _dragKelvin = v) : null,
+                  onChangeEnd: (v) {
+                    setState(() => _dragKelvin = null);
+                    c.setKelvin((v / 50).round() * 50);
+                  },
+                ),
+              ),
+          ],
+        );
+    }
+  }
+}
+
+/// Horizontal list of stops. Keeps the selected value (or, in auto, the camera's live value)
+/// scrolled into view.
+class _StopList extends StatefulWidget {
+  const _StopList({
+    required this.keyPrefix,
+    required this.autoSelected,
+    required this.autoLabel,
+    required this.values,
+    required this.selected,
+    required this.label,
+    required this.onAuto,
+    required this.onSelect,
+    this.live,
+  });
+
+  final String keyPrefix;
+  final bool autoSelected;
+  final String autoLabel;
+  final List<int> values;
+  final int? selected;
+  final int? live;
+  final String Function(int) label;
+  final VoidCallback? onAuto;
+  final void Function(int)? onSelect;
+
+  @override
+  State<_StopList> createState() => _StopListState();
+}
+
+class _StopListState extends State<_StopList> {
+  final _focusKey = GlobalKey();
+  int? _scrolledTo;
+
+  int? get _target {
+    final v = widget.selected ?? widget.live;
+    return v == null ? null : CameraFormat.nearest(widget.values, v);
+  }
+
+  void _scrollToTarget() {
+    final t = _target;
+    if (t == null || t == _scrolledTo) return;
+    _scrolledTo = t;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _focusKey.currentContext;
+      if (ctx != null && mounted) {
+        Scrollable.ensureVisible(ctx, alignment: 0.5, duration: const Duration(milliseconds: 200));
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nearestSelected = widget.selected == null ? null : CameraFormat.nearest(widget.values, widget.selected!);
+    final target = _target;
+    _scrollToTarget();
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      child: Row(
+        children: [
+          _Pill(
+            key: ValueKey('${widget.keyPrefix}_auto'),
+            label: widget.autoLabel,
+            selected: widget.autoSelected,
+            onTap: widget.onAuto,
+          ),
+          for (final v in widget.values)
+            KeyedSubtree(
+              key: v == target ? _focusKey : null,
+              child: _Pill(
+                key: ValueKey('${widget.keyPrefix}_$v'),
+                label: widget.label(v),
+                selected: !widget.autoSelected && v == nearestSelected,
+                onTap: widget.onSelect == null ? null : () => widget.onSelect!(v),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------ settings panel
+
+/// Timer, composition grid and capture resolution.
+class CameraSettingsPanel extends StatelessWidget {
+  const CameraSettingsPanel({super.key, required this.state, required this.controller, required this.prefs});
+
+  final CameraState state;
+  final CameraController controller;
+  final AppPreferences prefs;
+
+  /// JPEG sizes offered for the current aspect: the largest standard sizes plus
+  /// high-resolution sizes (marked HR), all straight from the camera's capability list.
+  static List<(Size, bool)> resolutionChoices(CameraInfo cam, CaptureAspect aspect) {
+    final ratio = switch (aspect) {
+      CaptureAspect.ratio4x3 => 4 / 3,
+      CaptureAspect.ratio16x9 => 16 / 9,
+      CaptureAspect.ratio1x1 => 1.0,
+      CaptureAspect.sensor => null,
+    };
+    bool matches(Size s) => ratio == null || ((s.width / s.height) - ratio).abs() < 0.02;
+    final standard = cam.jpegSizes.where(matches).take(4).map((s) => (s, false));
+    final hr = cam.jpegHighResolutionSizes.where(matches).map((s) => (s, true));
+    return [...hr, ...standard];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cam = state.selectedCamera;
+    final configured = state.openInfo?.stillSize;
+    return ListenableBuilder(
+      listenable: prefs,
+      builder: (context, _) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _row('Timer', [
+              for (final t in AppPreferences.timerChoices)
+                _Pill(
+                  key: ValueKey('timer_$t'),
+                  label: t == 0 ? 'Off' : '${t}s',
+                  selected: prefs.timerSeconds == t,
+                  onTap: () => prefs.timerSeconds = t,
+                ),
+            ]),
+            _row('Grid', [
+              for (final g in GridType.values)
+                _Pill(
+                  key: ValueKey('gridType_${g.name}'),
+                  label: g.label,
+                  selected: prefs.grid == g,
+                  onTap: () => prefs.grid = g,
+                ),
+            ]),
+            if (cam != null)
+              _row('Resolution', [
+                for (final (size, hr) in resolutionChoices(cam, state.aspect))
+                  _Pill(
+                    key: ValueKey('res_${size.width.toInt()}x${size.height.toInt()}'),
+                    label: '${CameraFormat.megapixels(size.width, size.height)}${hr ? ' HR' : ''}',
+                    selected: configured == size,
+                    onTap: state.canReconfigure ? () => controller.setStillSize(size) : null,
+                  ),
+              ]),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _row(String title, List<Widget> children) => SizedBox(
+    height: 40,
+    child: Row(
+      children: [
+        SizedBox(
+          width: 78,
+          child: Text(title, style: const TextStyle(color: PoseCamColors.secondary, fontSize: 12)),
+        ),
+        Expanded(
+          child: ListView(scrollDirection: Axis.horizontal, children: children),
+        ),
+      ],
+    ),
+  );
+}

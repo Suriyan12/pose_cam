@@ -90,4 +90,59 @@ class CameraMathTest {
         assertEquals(CaptureAspect.RATIO_4_3, CaptureAspect.fromWire(null))
         assertEquals(CaptureAspect.RATIO_4_3, CaptureAspect.fromWire("bogus"))
     }
+
+    private val active = CameraMath.IRect(0, 0, 4000, 3000)
+
+    @Test
+    fun meteringRect_centerTapIsCenteredForAnyOrientation() {
+        for (o in listOf(0, 90, 180, 270)) {
+            val r = CameraMath.meteringRect(0.5f, 0.5f, o, active, 1440, 1080)
+            assertEquals("orientation $o", 2000, (r.left + r.right) / 2, 2)
+            assertEquals("orientation $o", 1500, (r.top + r.bottom) / 2, 2)
+        }
+    }
+
+    @Test
+    fun meteringRect_sensor90_topOfPreviewIsSensorLeft() {
+        // Portrait UI, sensor rotated 90: top-center of the screen is the sensor's left-center.
+        val r = CameraMath.meteringRect(0.5f, 0.0f, 90, active, 1440, 1080)
+        assertEquals(0, r.left)
+        assertEquals(1500, (r.top + r.bottom) / 2, 2)
+        // Rotating clockwise moves the sensor's top edge to the right: right edge of the screen
+        // is the sensor's top.
+        val b = CameraMath.meteringRect(1.0f, 0.5f, 90, active, 1440, 1080)
+        assertEquals(0, b.top)
+    }
+
+    @Test
+    fun meteringRect_sensor270_frontCamera() {
+        // Top of screen maps to the sensor's right edge for a 270 sensor.
+        val r = CameraMath.meteringRect(0.5f, 0.0f, 270, active, 1440, 1080)
+        assertEquals(4000, r.right, 1)
+    }
+
+    @Test
+    fun meteringRect_accountsForStreamAspectCrop() {
+        // 16:9 stream from a 4:3 field: only the central 4000x2250 is visible.
+        val top = CameraMath.meteringRect(0.0f, 0.0f, 0, active, 1920, 1080, sizeFraction = 0.0001f)
+        assertEquals(375, top.top, 2)
+    }
+
+    @Test
+    fun meteringRect_staysInsideTheField() {
+        val r = CameraMath.meteringRect(1f, 1f, 0, active, 1440, 1080)
+        assertTrue(r.left >= 0 && r.top >= 0 && r.right <= 4000 && r.bottom <= 3000)
+        assertTrue(r.width > 0 && r.height > 0)
+    }
+
+    @Test
+    fun cropRegionForZoom_isCenteredAndScaled() {
+        assertEquals(CameraMath.IRect(0, 0, 4000, 3000), CameraMath.cropRegionForZoom(4000, 3000, 1f))
+        assertEquals(CameraMath.IRect(1000, 750, 3000, 2250), CameraMath.cropRegionForZoom(4000, 3000, 2f))
+        assertEquals(CameraMath.IRect(0, 0, 4000, 3000), CameraMath.cropRegionForZoom(4000, 3000, 0.5f))
+    }
+
+    private fun assertEquals(expected: Int, actual: Int, tolerance: Int) = assertEquals(null, expected, actual, tolerance)
+    private fun assertEquals(msg: String?, expected: Int, actual: Int, tolerance: Int) =
+        assertTrue("${msg ?: ""} expected $expected±$tolerance but was $actual", kotlin.math.abs(expected - actual) <= tolerance)
 }

@@ -121,3 +121,52 @@ hardware**, **Not implemented**.
 - Kotlin JVM unit tests: 12/12 passed (adds ReferenceImageStoreTest)
 - `flutter drive … app_flow_test.dart` (now includes overlay over live preview + capture): passed;
   `flutter drive … camera_engine_test.dart`: passed (emulator-5554)
+
+---
+
+## Phase 5 — Professional camera controls (2026-12-03, emulator)
+
+Emulator camera capabilities used for testing (from `dumpsys media.camera`):
+camera **1** (front, FULL): zoom 1–12.93×, flash, all AWB presets, AF incl. manual (min focus
+10.2 D), AE flash modes, EV −24…24, ISO 100–1000, exposure 13.6 µs–10.3 s, AF+AE regions,
+**CCT white balance 2000–10000 K**, no AE priority modes. Camera **10** (back, LIMITED): no zoom,
+no flash, AWB auto only, single-shot AF + AF region, EV −6…6, no manual sensor.
+
+Verified through what the camera reports (`CaptureResult` values streamed as exposure events,
+applied settings returned by the engine, and the saved JPEGs), not through the request alone.
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Capability-gated UI | Tested | Back camera: no flash button, no zoom presets, PRO shows only supported tabs; front camera: flash, 1×–10× presets, EV/ISO/Shutter/Focus/WB tabs (screenshots). Widget tests for gating (front fake → "no manual controls"). |
+| Manual ISO + shutter | Tested | Device test: live CaptureResult ISO 400 / 1/60; saved `PoseCam_20261203_011830.jpg` EXIF **ISO 400, ExposureTime 0.0167 s**. |
+| Manual ISO only (no ISO-priority AE) | Tested | Engine freezes shutter at the current auto value and reports it; UI shows "1/474 fixed" with live readout ISO 400 · 1/474 (screenshot); device test checks `derivedExposureNs` ≈ prior auto value and return to auto clears it. |
+| ISO/shutter priority AE (Android 16) | Implemented, not tested | Used when `CONTROL_AE_AVAILABLE_PRIORITY_MODES` advertises it; the emulator reports only OFF. |
+| Exposure compensation | Tested | Device test: applied and clamped to range; disabled in UI during manual exposure. |
+| Manual focus | Tested | Device test: live `LENS_FOCUS_DISTANCE` matches requested diopters (±0.05). |
+| Tap to focus / meter | Tested | Device test: AF_MODE_AUTO + region at point, CaptureResult AF state FOCUSED/NOT_FOCUSED_LOCKED; capture keeps tapped focus. Widget test: tap maps to normalized point (0.25, 0.75). Kotlin tests for point→sensor mapping (all orientations, aspect crop, clamping). |
+| AE/AF lock (long-press or chip) | Tested (widget + controller) | Lock sets `CONTROL_AE_LOCK` and AF trigger; UI shows AE/AF LOCK. Device-level lock behaviour not separately measured. |
+| Zoom (ratio, presets, pinch) | Tested | Device test: 2.0× applied, 1000× clamped to 12.93×; max-zoom photo differs strongly from 1× photo (mean diff 81) and matches a center crop of it. Widget tests: presets from range, pinch zoom without overlay, pinch goes to overlay when unlocked. |
+| White balance presets | Tested | Device test: daylight preset applied; UI offers only supported presets (widget test). |
+| Manual Kelvin (CCT) | Implemented, **not verified** | Request applied and clamped on the emulator (device test) and the 2500 K / 9000 K photos differ, but only by 2.6% in R/B and in the opposite direction to the physical convention. The emulator HAL's colour pipeline is not representative; needs a real Android 16 device with CCT support. |
+| Flash (off/auto/on/torch) | Tested (logic) | Device test: torch allowed with manual exposure; AE flash refused with an explanatory `unsupported` error; cycle shows only modes the camera's AE supports (widget test). Real flash firing not observable on the emulator. |
+| Timer (3 s / 10 s) | Tested | Controller (fakeAsync) and widget tests: countdown shown, capture after countdown, shutter press cancels. |
+| Grid (thirds, crosshair, center grid, golden) | Tested | Screenshot with rule-of-thirds lines; widget test; persisted with shared_preferences. |
+| Capture resolution selection | Tested | Device test: explicit smaller size produces exactly that JPEG size; invalid size rejected (`invalidArgument`). Widget test lists high-res sizes (HR) from capabilities. |
+| High-res size fallback | Implemented, not tested | If a high-res size is rejected at session configuration, the engine retries with the largest standard size and warns the user. Emulator has no high-res sizes. |
+| Settings persistence rules | Tested | Device test: kept across aspect change and covered screen; reset for another camera and after closing the camera screen. |
+| Unsupported controls rejected, never faked | Tested | Device test on the LIMITED camera: manual ISO, Kelvin and flash requests rejected with `unsupported`; camera keeps working. |
+
+### Bugs found and fixed during Phase 5
+1. **Popup menus released the camera** (Phase 4 regression): the overlay's Reset menu is a
+   popup route, and the camera screen closed the camera for *any* covering route. The route
+   observer now only reports page routes. Regression test verified to fail on the old code.
+2. **Settings leaked into a new camera session**: closing the camera screen kept manual
+   settings for the next visit. Closing now resets them; a covering screen keeps them.
+3. **Stop lists opened scrolled to the start**, hiding the current ISO/shutter; they now scroll
+   the selected (or live) value into view.
+
+### Automated test results
+- `flutter analyze`: no issues
+- `flutter test`: 99/99 passed
+- Kotlin JVM unit tests: 28/28 passed (CameraMath 16, CameraSettings 10, ReferenceImageStore 2)
+- `flutter drive`: `pro_controls_device_test` 12/12, `camera_engine_test` passed, `app_flow_test` passed (emulator-5554)

@@ -17,6 +17,7 @@ enum class CameraErrorCode(val wire: String) {
     SESSION_CONFIGURATION("sessionConfiguration"),
     INVALID_STATE("invalidState"),
     INVALID_ARGUMENT("invalidArgument"),
+    UNSUPPORTED("unsupported"),
     CAPTURE_FAILED("captureFailed"),
     SAVE_FAILED("saveFailed"),
     INSUFFICIENT_STORAGE("insufficientStorage"),

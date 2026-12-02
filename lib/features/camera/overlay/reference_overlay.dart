@@ -62,40 +62,6 @@ class ReferenceOverlay extends StatelessWidget {
   }
 }
 
-/// Transparent gesture layer over the preview rect: drag to move, pinch to scale, two-finger
-/// twist to rotate. Only active while the overlay accepts gestures (visible and unlocked), so
-/// manipulating the overlay never reaches the camera's tap handling underneath.
-class OverlayGestureLayer extends StatelessWidget {
-  const OverlayGestureLayer({super.key, required this.controller});
-
-  final OverlayController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final size = constraints.biggest;
-      return ListenableBuilder(
-        listenable: controller,
-        builder: (context, _) {
-          if (!controller.acceptsGestures) return const SizedBox.expand();
-          return GestureDetector(
-            key: const Key('overlayGestureLayer'),
-            behavior: HitTestBehavior.opaque,
-            onScaleStart: (d) => controller.beginGesture(d.localFocalPoint),
-            onScaleUpdate: (d) => controller.updateGesture(
-              focalPoint: d.localFocalPoint,
-              scale: d.scale,
-              rotation: d.rotation,
-              rectSize: size,
-            ),
-            onScaleEnd: (_) => controller.endGesture(),
-          );
-        },
-      );
-    });
-  }
-}
-
 /// Full-screen view of the reference at full opacity, for studying the pose. Tap to close.
 class ReferenceFullScreenView extends StatelessWidget {
   const ReferenceFullScreenView({super.key, required this.reference, required this.onClose});

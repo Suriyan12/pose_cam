@@ -1,0 +1,245 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:posecam/core/navigation.dart';
+import 'package:posecam/core/preferences.dart';
+import 'package:posecam/core/theme/app_theme.dart';
+import 'package:posecam/features/camera/camera_models.dart';
+import 'package:posecam/features/camera/camera_screen.dart';
+import 'package:posecam/features/reference/reference_service.dart';
+
+import 'fakes/fake_camera_service.dart';
+import 'fakes/fake_reference_service.dart';
+
+void main() {
+  late Directory tmp;
+  late ReferenceImage reference;
+
+  setUpAll(() {
+    tmp = Directory.systemTemp.createTempSync('posecam_pro_test');
+    reference = testReference(tmp);
+  });
+  tearDownAll(() => tmp.deleteSync(recursive: true));
+
+  Future<(FakeCameraService, AppPreferences)> pump(WidgetTester tester, {ReferenceImage? ref, FakeCameraService? svc}) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final service = svc ?? FakeCameraService();
+    final prefs = AppPreferences.memory();
+    await tester.pumpWidget(MaterialApp(
+      theme: PoseCamTheme.dark(),
+      navigatorObservers: [routeObserver],
+      home: CameraScreen(service: service, reference: ref, preferences: prefs),
+    ));
+    await tester.pumpAndSettle();
+    return (service, prefs);
+  }
+
+  Rect previewRect(WidgetTester tester) => tester.getRect(find.byType(Texture));
+
+  Future<void> tapVisible(WidgetTester tester, Finder f) async {
+    await tester.ensureVisible(f);
+    await tester.pumpAndSettle();
+    await tester.tap(f);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openPro(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('proToggle')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('pro panel shows only tabs the camera supports', (tester) async {
+    await pump(tester);
+    await openPro(tester);
+    for (final t in ['ev', 'iso', 'shutter', 'focus', 'wb']) {
+      expect(find.byKey(ValueKey('proTab_$t')), findsOneWidget, reason: t);
+    }
+    // Switch to the front camera, which reports no manual controls.
+    await tester.tap(find.byKey(const Key('switchCamera')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('proTab_iso')), findsNothing);
+    expect(find.byKey(const Key('noManualControls')), findsOneWidget);
+  });
+
+  testWidgets('ISO stop sends manual ISO; tab shows applied value and fixed shutter', (tester) async {
+    final (service, _) = await pump(tester);
+    await openPro(tester);
+    await tapVisible(tester, find.byKey(const ValueKey('proTab_iso')));
+    await tapVisible(tester, find.byKey(const ValueKey('iso_400')));
+    expect(service.settingsUpdates.last, {'iso': 400});
+    expect(find.text('ISO 400'), findsOneWidget);
+    expect(find.text('1/100 fixed'), findsOneWidget, reason: 'engine froze the shutter at the auto value');
+
+    await tapVisible(tester, find.byKey(const ValueKey('iso_auto')));
+    expect(service.settingsUpdates.last, {'iso': null});
+    expect(find.text('ISO Auto'), findsOneWidget);
+  });
+
+  testWidgets('shutter stop sends exposure time', (tester) async {
+    final (service, _) = await pump(tester);
+    await openPro(tester);
+    await tapVisible(tester, find.byKey(const ValueKey('proTab_shutter')));
+    await tapVisible(tester, find.byKey(const ValueKey('shutter_4000000')));
+    expect(service.settingsUpdates.last, {'exposureNs': 4000000});
+    expect(find.text('1/250'), findsWidgets);
+  });
+
+  testWidgets('unsupported setting shows the engine\'s message', (tester) async {
+    final (service, _) = await pump(tester);
+    service.unsupportedKeys = {'iso'};
+    await openPro(tester);
+    await tapVisible(tester, find.byKey(const ValueKey('proTab_iso')));
+    await tapVisible(tester, find.byKey(const ValueKey('iso_400')));
+    expect(find.text('Manual iso is not supported by this camera'), findsOneWidget);
+    expect(find.text('ISO Auto'), findsOneWidget);
+  });
+
+  testWidgets('white balance presets offered are the supported ones', (tester) async {
+    final (service, _) = await pump(tester);
+    await openPro(tester);
+    await tapVisible(tester, find.byKey(const ValueKey('proTab_wb')));
+    expect(find.byKey(const ValueKey('wb_${AwbMode.daylight}')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wb_${AwbMode.shade}')), findsNothing, reason: 'fake camera lacks shade');
+    expect(find.byKey(const Key('wb_kelvin')), findsNothing, reason: 'no CCT support reported');
+    await tapVisible(tester, find.byKey(const ValueKey('wb_${AwbMode.daylight}')));
+    expect(service.settingsUpdates.last, {'awbMode': AwbMode.daylight, 'kelvin': null});
+  });
+
+  testWidgets('tap on preview focuses at that normalized point; reset returns to AF', (tester) async {
+    final (service, _) = await pump(tester);
+    final r = previewRect(tester);
+    await tester.tapAt(Offset(r.left + r.width * 0.25, r.top + r.height * 0.75));
+    await tester.pumpAndSettle();
+    expect(service.calls.last, 'focusAt:0.25,0.75');
+    expect(find.byKey(const Key('focusIndicator')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('resetFocus')));
+    await tester.pumpAndSettle();
+    expect(service.calls.last, 'resetFocus');
+    expect(find.byKey(const Key('focusIndicator')), findsNothing);
+  });
+
+  testWidgets('long press focuses and locks AE/AF', (tester) async {
+    final (service, _) = await pump(tester);
+    await tester.longPressAt(previewRect(tester).center);
+    await tester.pumpAndSettle();
+    expect(service.settings.aeAfLock, isTrue);
+    expect(find.text('AE/AF LOCK'), findsOneWidget);
+  });
+
+  testWidgets('tapping to focus with an unlocked overlay does not move the overlay', (tester) async {
+    final (service, _) = await pump(tester, ref: reference);
+    final overlay = find.byKey(const Key('referenceOverlayImage'));
+    final before = tester.getRect(overlay);
+    await tester.tapAt(previewRect(tester).center + const Offset(30, 30));
+    await tester.pumpAndSettle();
+    expect(service.calls.last, startsWith('focusAt:'));
+    expect(tester.getRect(overlay), before);
+  });
+
+  testWidgets('pinch zooms the camera when there is no overlay', (tester) async {
+    final (service, _) = await pump(tester);
+    final c = previewRect(tester).center;
+    final a = await tester.startGesture(c - const Offset(40, 0), pointer: 1);
+    final b = await tester.startGesture(c + const Offset(40, 0), pointer: 2);
+    for (var i = 1; i <= 8; i++) {
+      await a.moveTo(c - Offset(40.0 + i * 10, 0));
+      await b.moveTo(c + Offset(40.0 + i * 10, 0));
+      await tester.pump();
+    }
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+    expect(service.settings.zoomRatio, greaterThan(1.5));
+  });
+
+  testWidgets('pinch scales the overlay (not the camera) while the overlay is unlocked', (tester) async {
+    final (service, _) = await pump(tester, ref: reference);
+    final c = previewRect(tester).center;
+    final a = await tester.startGesture(c - const Offset(40, 0), pointer: 1);
+    final b = await tester.startGesture(c + const Offset(40, 0), pointer: 2);
+    for (var i = 1; i <= 8; i++) {
+      await a.moveTo(c - Offset(40.0 + i * 10, 0));
+      await b.moveTo(c + Offset(40.0 + i * 10, 0));
+      await tester.pump();
+    }
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+    expect(service.settingsUpdates.where((u) => u.containsKey('zoomRatio')), isEmpty);
+  });
+
+  testWidgets('zoom presets come from the camera range', (tester) async {
+    final (service, _) = await pump(tester);
+    expect(find.byKey(const ValueKey('zoom_0.6')), findsOneWidget);
+    expect(find.byKey(const ValueKey('zoom_10.0')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('zoom_2.0')));
+    await tester.pumpAndSettle();
+    expect(service.settings.zoomRatio, 2.0);
+  });
+
+  testWidgets('flash cycles through supported modes; hidden on a camera without flash', (tester) async {
+    final (service, _) = await pump(tester);
+    await tester.tap(find.byKey(const Key('flashButton')));
+    await tester.pumpAndSettle();
+    // Fake back camera has no AUTO/ALWAYS flash AE modes, so the cycle is off → torch.
+    expect(service.settings.flash, FlashSetting.torch);
+    await tester.tap(find.byKey(const Key('switchCamera')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('flashButton')), findsNothing);
+  });
+
+  testWidgets('grid choice draws the guide and is remembered', (tester) async {
+    final (_, prefs) = await pump(tester);
+    await tester.tap(find.byKey(const Key('settingsToggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('gridType_thirds')));
+    await tester.pumpAndSettle();
+    expect(prefs.grid, GridType.thirds);
+    expect(find.byKey(const ValueKey('grid_thirds')), findsOneWidget);
+  });
+
+  testWidgets('resolution choices come from the camera, including high-res sizes', (tester) async {
+    final (service, _) = await pump(tester);
+    await tester.tap(find.byKey(const Key('settingsToggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('49.9 MP HR'), findsOneWidget);
+    expect(find.text('3.1 MP'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('res_8160x6120')));
+    await tester.pumpAndSettle();
+    expect(service.calls.last, 'open:0:4:3:8160x6120');
+    expect(find.text('8160 × 6120 · 49.9 MP'), findsOneWidget);
+  });
+
+  testWidgets('self-timer counts down on screen, then captures', (tester) async {
+    final (service, prefs) = await pump(tester);
+    prefs.timerSeconds = 3;
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('captureButton')));
+    await tester.pump();
+    expect(find.byKey(const Key('countdown')), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('2'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(service.calls.where((c) => c == 'capture'), hasLength(1));
+    expect(find.textContaining('Saved to Pictures/PoseCam'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+  });
+
+  testWidgets('pressing the shutter during the countdown cancels it', (tester) async {
+    final (service, prefs) = await pump(tester);
+    prefs.timerSeconds = 10;
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('captureButton')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byKey(const Key('captureButton')));
+    await tester.pump();
+    expect(find.byKey(const Key('countdown')), findsNothing);
+    await tester.pump(const Duration(seconds: 12));
+    expect(service.calls.where((c) => c == 'capture'), isEmpty);
+  });
+}

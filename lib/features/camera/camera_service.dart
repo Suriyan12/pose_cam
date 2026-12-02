@@ -36,12 +36,33 @@ class CameraService {
 
   Future<void> openAppSettings() => _invoke<void>('openAppSettings');
 
-  Future<CameraOpenInfo> open(String cameraId, {CaptureAspect aspect = CaptureAspect.ratio4x3}) async {
-    final m = await _invoke<Map<Object?, Object?>>('open', {'cameraId': cameraId, 'aspect': aspect.wire});
+  /// Opens [cameraId]. [stillSize] selects an explicit capture resolution (sensor orientation);
+  /// otherwise the largest size of [aspect] is used.
+  Future<CameraOpenInfo> open(String cameraId, {CaptureAspect aspect = CaptureAspect.ratio4x3, Size? stillSize}) async {
+    final m = await _invoke<Map<Object?, Object?>>('open', {
+      'cameraId': cameraId,
+      'aspect': aspect.wire,
+      if (stillSize != null) 'stillWidth': stillSize.width.toInt(),
+      if (stillSize != null) 'stillHeight': stillSize.height.toInt(),
+    });
     return CameraOpenInfo.fromMap(m!);
   }
 
-  Future<void> close() => _invoke<void>('close');
+  /// Applies a partial settings update (a key with a null value means "automatic").
+  /// Returns what the engine actually applied.
+  Future<CameraSettings> updateSettings(Map<String, Object?> update) async =>
+      CameraSettings.fromMap((await _invoke<Map<Object?, Object?>>('updateSettings', update))!);
+
+  /// Focus and meter at a normalized point of the upright preview.
+  Future<CameraSettings> focusAt(Offset point) async =>
+      CameraSettings.fromMap((await _invoke<Map<Object?, Object?>>('focusAt', {'x': point.dx, 'y': point.dy}))!);
+
+  Future<CameraSettings> resetFocus() async =>
+      CameraSettings.fromMap((await _invoke<Map<Object?, Object?>>('resetFocus'))!);
+
+  /// Releases the camera. [keepSettings] keeps the user's settings for the next open of the same
+  /// camera (used while another screen briefly covers the camera).
+  Future<void> close({bool keepSettings = false}) => _invoke<void>('close', {'keepSettings': keepSettings});
 
   Future<CaptureResult> capture() async {
     final m = await _invoke<Map<Object?, Object?>>('capture');

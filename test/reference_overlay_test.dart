@@ -106,11 +106,22 @@ void main() {
     await pump(tester, ref: reference);
     await tester.tap(find.byKey(const Key('overlayLock')));
     await tester.pump();
-    expect(find.byKey(const Key('overlayGestureLayer')), findsNothing);
     final before = tester.getRect(_overlayImage).center;
     await tester.dragFrom(previewRect(tester).center, const Offset(80, 80));
     await tester.pumpAndSettle();
     expect(tester.getRect(_overlayImage).center, before);
+  });
+
+  testWidgets('opening the reset menu (a popup route) does not release the camera', (tester) async {
+    final service = await pump(tester, ref: reference);
+    final callsBefore = service.calls.length;
+    await tester.tap(find.byKey(const Key('overlayReset')));
+    await tester.pumpAndSettle();
+    expect(find.text('Reset all'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5)); // dismiss
+    await tester.pumpAndSettle();
+    expect(service.calls.skip(callsBefore), isNot(contains('close')));
+    expect(service.openCameraId, isNotNull);
   });
 
   testWidgets('hide and show', (tester) async {

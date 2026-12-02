@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/errors/camera_error.dart';
 import '../../core/navigation.dart';
+import '../../core/preferences.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/camera_format.dart';
 import '../reference/reference_service.dart';
 import 'camera_controller.dart';
 import 'camera_models.dart';
@@ -12,17 +16,24 @@ import 'camera_state.dart';
 import 'overlay/overlay_controller.dart';
 import 'overlay/overlay_controls.dart';
 import 'overlay/reference_overlay.dart';
+import 'widgets/camera_controls.dart';
 import 'widgets/camera_preview.dart';
 import 'widgets/capture_button.dart';
+import 'widgets/preview_overlays.dart';
+
+enum _Panel { none, pro, settings }
 
 class CameraScreen extends StatefulWidget {
-  const CameraScreen({super.key, this.service, this.reference});
+  const CameraScreen({super.key, this.service, this.reference, this.preferences});
 
   /// Injected in tests; defaults to the real platform-channel service.
   final CameraService? service;
 
   /// Reference photo shown as a transparent overlay; null for a plain camera.
   final ReferenceImage? reference;
+
+  /// Injected in tests; otherwise loaded from device storage.
+  final AppPreferences? preferences;
 
   @override
   State<CameraScreen> createState() => _CameraScreenState();
@@ -31,12 +42,27 @@ class CameraScreen extends StatefulWidget {
 class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBindingObserver {
   late final CameraController _controller = CameraController(widget.service ?? CameraService());
   final OverlayController _overlay = OverlayController();
-  bool _flash = false;
+  late AppPreferences _prefs = widget.preferences ?? AppPreferences.memory();
+  StreamSubscription<String>? _notices;
+  bool _shutterBlink = false;
+  _Panel _panel = _Panel.none;
+
+  // Pinch-to-zoom state (used when the overlay is not taking gestures).
+  bool _overlayGesture = false;
+  bool _zooming = false;
+  double _zoomStart = 1;
+  double _zoomScaleBase = 1;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _notices = _controller.notices.listen(_showMessage);
+    if (widget.preferences == null) {
+      AppPreferences.load().then((p) {
+        if (mounted) setState(() => _prefs = p);
+      });
+    }
     _controller.initialize();
   }
 
@@ -44,19 +70,21 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
   void didChangeDependencies() {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
-    if (route != null) routeObserver.subscribe(this, route);
+    if (route is PageRoute) routeObserver.subscribe(this, route);
   }
 
   @override
   void dispose() {
     routeObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
+    _notices?.cancel();
     _controller.dispose();
     _overlay.dispose();
     super.dispose();
   }
 
-  // Another route pushed on top of the camera: release the camera until we are visible again.
+  // Another page pushed on top of the camera: release the camera until we are visible again.
+  // (Popups such as menus and dialogs are not reported; see routeObserver.)
   @override
   void didPushNext() => _controller.suspend();
 
@@ -73,15 +101,31 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
     }
   }
 
-  Future<void> _capture() async {
-    HapticFeedback.mediumImpact();
-    setState(() => _flash = true);
-    Future<void>.delayed(const Duration(milliseconds: 90), () {
-      if (mounted) setState(() => _flash = false);
-    });
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 3)));
+  }
+
+  Future<void> _onShutter() async {
+    final state = _controller.state;
+    if (state.countdown != null) {
+      _controller.cancelCountdown();
+      return;
+    }
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final r = await _controller.capture();
+      final timer = _prefs.timerSeconds;
+      CaptureResult? r;
+      if (timer > 0) {
+        r = await _controller.captureWithTimer(timer);
+        if (r == null) return; // cancelled
+      } else {
+        _blink();
+        r = await _controller.capture();
+      }
+      if (timer > 0) _blink();
       messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(
@@ -96,26 +140,47 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
     }
   }
 
+  void _blink() {
+    HapticFeedback.mediumImpact();
+    setState(() => _shutterBlink = true);
+    Future<void>.delayed(const Duration(milliseconds: 90), () {
+      if (mounted) setState(() => _shutterBlink = false);
+    });
+  }
+
+  void _togglePanel(_Panel p) => setState(() => _panel = _panel == p ? _Panel.none : p);
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: PoseCamColors.black,
       body: SafeArea(
         child: ListenableBuilder(
-          listenable: _controller,
+          listenable: Listenable.merge([_controller, _prefs]),
           builder: (context, _) {
             final s = _controller.state;
             return Column(children: [
               _TopBar(state: s, controller: _controller),
               Expanded(child: _buildPreviewArea(s)),
               if (widget.reference != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: OverlayControls(controller: _overlay),
-                ),
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: OverlayControls(controller: _overlay)),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 180),
+                alignment: Alignment.topCenter,
+                child: switch (_panel) {
+                  _Panel.pro => ProControlsPanel(key: const Key('proPanel'), state: s, controller: _controller),
+                  _Panel.settings =>
+                    CameraSettingsPanel(key: const Key('settingsPanel'), state: s, controller: _controller, prefs: _prefs),
+                  _Panel.none => const SizedBox(width: double.infinity),
+                },
+              ),
+              ZoomBar(state: s, controller: _controller),
               _BottomBar(
                 state: s,
-                onCapture: _capture,
+                panel: _panel,
+                onShutter: _onShutter,
+                onSettings: () => _togglePanel(_Panel.settings),
+                onPro: () => _togglePanel(_Panel.pro),
               ),
             ]);
           },
@@ -123,15 +188,14 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
       ),
     );
   }
-}
 
-extension on _CameraScreenState {
-  /// Preview rect = the capture frame. The camera texture, the reference overlay and its gesture
-  /// layer all share it, so the overlay is aligned with what will be captured.
+  /// Preview rect = the capture frame. Camera texture, grid, reference overlay and the gesture
+  /// layer all share it, so the overlay and focus taps line up with what will be captured.
   Widget _buildPreviewArea(CameraState s) {
     final reference = widget.reference;
     final aspect = s.openInfo != null ? PreviewTransform.of(s.openInfo!).aspectRatio : _portraitAspect(s.aspect);
     final previewing = s.openInfo != null && (s.status == CameraStatus.ready || s.status == CameraStatus.capturing);
+    final settings = s.settings;
     return LayoutBuilder(builder: (context, constraints) {
       final rect = fitPreviewRect(constraints.biggest, aspect);
       return Stack(children: [
@@ -139,15 +203,27 @@ extension on _CameraScreenState {
           rect: rect,
           child: Stack(fit: StackFit.expand, children: [
             if (previewing) CameraPreview(info: s.openInfo!),
+            CompositionGrid(type: _prefs.grid),
             if (reference != null) ReferenceOverlay(reference: reference, controller: _overlay),
+            if (previewing && settings.focusMode == FocusMode.point && settings.focusPoint != null)
+              FocusIndicator(point: settings.focusPoint!, exposure: s.exposure, locked: settings.aeAfLock),
             IgnorePointer(
               child: AnimatedOpacity(
-                opacity: _flash ? 0.85 : 0,
-                duration: Duration(milliseconds: _flash ? 30 : 160),
+                opacity: _shutterBlink ? 0.85 : 0,
+                duration: Duration(milliseconds: _shutterBlink ? 30 : 160),
                 child: const ColoredBox(color: PoseCamColors.black),
               ),
             ),
-            if (reference != null) OverlayGestureLayer(controller: _overlay),
+            _gestureLayer(s, rect.size),
+            if (previewing && (settings.focusMode == FocusMode.point || settings.aeAfLock))
+              Positioned(
+                top: 8,
+                left: 8,
+                child: _SmallPill(key: const Key('resetFocus'), label: 'Reset focus', onTap: _controller.resetFocus),
+              ),
+            if (previewing && (_panel == _Panel.pro || settings.manualExposure))
+              Positioned(left: 8, bottom: 8, child: _ExposureReadout(state: s)),
+            if (s.countdown != null) CountdownOverlay(seconds: s.countdown!),
           ]),
         ),
         Positioned.fill(child: _StatusOverlay(state: s, controller: _controller)),
@@ -164,12 +240,97 @@ extension on _CameraScreenState {
     });
   }
 
+  Widget _gestureLayer(CameraState s, Size rectSize) {
+    final cam = s.selectedCamera;
+    final canTap = s.status == CameraStatus.ready && cam != null && (cam.supportsTapToFocus || cam.supportsTapToMeter);
+    Offset norm(Offset p) => Offset((p.dx / rectSize.width).clamp(0.0, 1.0), (p.dy / rectSize.height).clamp(0.0, 1.0));
+    return GestureDetector(
+      key: const Key('previewGestureLayer'),
+      behavior: HitTestBehavior.opaque,
+      onTapUp: canTap ? (d) => _controller.focusAt(norm(d.localPosition)) : null,
+      onLongPressStart: canTap ? (d) => _controller.focusAndLockAt(norm(d.localPosition)) : null,
+      onScaleStart: (d) {
+        _overlayGesture = widget.reference != null && _overlay.acceptsGestures;
+        _zooming = false;
+        if (_overlayGesture) _overlay.beginGesture(d.localFocalPoint);
+      },
+      onScaleUpdate: (d) {
+        if (_overlayGesture) {
+          _overlay.updateGesture(focalPoint: d.localFocalPoint, scale: d.scale, rotation: d.rotation, rectSize: rectSize);
+          return;
+        }
+        // Overlay locked or absent: two-finger pinch zooms the camera.
+        final cam = _controller.state.selectedCamera;
+        if (d.pointerCount < 2 || cam == null || !cam.supportsZoom) return;
+        if (!_zooming) {
+          _zooming = true;
+          _zoomStart = _controller.state.settings.zoomRatio;
+          _zoomScaleBase = d.scale;
+        }
+        final z = (_zoomStart * d.scale / _zoomScaleBase).clamp(cam.minZoom, cam.maxZoom);
+        _controller.setZoom(z);
+      },
+      onScaleEnd: (_) {
+        if (_overlayGesture) _overlay.endGesture();
+        _overlayGesture = false;
+        _zooming = false;
+      },
+    );
+  }
+
   /// Expected portrait aspect before the camera reports its real preview size.
   double _portraitAspect(CaptureAspect a) => switch (a) {
         CaptureAspect.ratio16x9 => 9 / 16,
         CaptureAspect.ratio1x1 => 1,
         CaptureAspect.ratio4x3 || CaptureAspect.sensor => 3 / 4,
       };
+}
+
+class _SmallPill extends StatelessWidget {
+  const _SmallPill({super.key, required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Colors.black54,
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            child: Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+          ),
+        ),
+      );
+}
+
+/// Live ISO / shutter / focus distance as reported by the camera for the current frames.
+class _ExposureReadout extends StatelessWidget {
+  const _ExposureReadout({required this.state});
+
+  final CameraState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = state.exposure;
+    final parts = [
+      if (e?.iso != null) 'ISO ${e!.iso}',
+      if (e?.exposureNs != null) CameraFormat.shutter(e!.exposureNs!),
+      if (e?.focusDistance != null && (state.selectedCamera?.minFocusDistanceDiopters ?? 0) > 0)
+        CameraFormat.focusDistance(e!.focusDistance!),
+    ];
+    if (parts.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      color: Colors.black54,
+      child: Text(parts.join('  ·  '),
+          key: const Key('exposureReadout'),
+          style: const TextStyle(fontSize: 11, fontFeatures: [FontFeature.tabularFigures()])),
+    );
+  }
 }
 
 /// Rotates control icons so they stay upright when the phone is turned (the UI itself is
@@ -216,6 +377,7 @@ class _TopBar extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(color: PoseCamColors.secondary, fontSize: 13, letterSpacing: 0.3)),
         ),
+        FlashButton(state: state, controller: controller, icon: (i) => _Upright(degrees: deg, child: i)),
         TextButton(
           key: const Key('aspectButton'),
           onPressed: state.canReconfigure && state.cameraId != null
@@ -244,31 +406,59 @@ class _TopBar extends StatelessWidget {
 }
 
 class _BottomBar extends StatelessWidget {
-  const _BottomBar({required this.state, required this.onCapture});
+  const _BottomBar({
+    required this.state,
+    required this.panel,
+    required this.onShutter,
+    required this.onSettings,
+    required this.onPro,
+  });
 
   final CameraState state;
-  final VoidCallback onCapture;
+  final _Panel panel;
+  final VoidCallback onShutter;
+  final VoidCallback onSettings;
+  final VoidCallback onPro;
 
   @override
   Widget build(BuildContext context) {
     final info = state.openInfo;
+    final output = info == null
+        ? ' '
+        : '${info.stillSize.width.toInt()} × ${info.stillSize.height.toInt()} · '
+            '${CameraFormat.megapixels(info.stillSize.width, info.stillSize.height)}';
     return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 20),
+      padding: const EdgeInsets.only(top: 4, bottom: 16),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         // Actual configured output, so the user always knows what will be saved.
-        Text(
-          info == null ? ' ' : '${info.stillSize.width.toInt()} × ${info.stillSize.height.toInt()}',
-          key: const Key('outputSize'),
-          style: const TextStyle(color: PoseCamColors.secondary, fontSize: 12),
-        ),
-        const SizedBox(height: 12),
-        CaptureButton(
-          key: const Key('captureButton'),
-          enabled: state.canCapture,
-          capturing: state.status == CameraStatus.capturing,
-          saving: state.pendingSaves > 0,
-          onPressed: onCapture,
-        ),
+        Text(output, key: const Key('outputSize'), style: const TextStyle(color: PoseCamColors.secondary, fontSize: 12)),
+        const SizedBox(height: 8),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+          IconButton(
+            key: const Key('settingsToggle'),
+            tooltip: 'Timer, grid and resolution',
+            isSelected: panel == _Panel.settings,
+            icon: const Icon(Icons.tune),
+            selectedIcon: const Icon(Icons.tune, color: PoseCamColors.accent),
+            onPressed: onSettings,
+          ),
+          CaptureButton(
+            key: const Key('captureButton'),
+            enabled: state.canCapture || state.countdown != null,
+            capturing: state.status == CameraStatus.capturing,
+            saving: state.pendingSaves > 0,
+            onPressed: onShutter,
+          ),
+          TextButton(
+            key: const Key('proToggle'),
+            onPressed: onPro,
+            child: Text('PRO',
+                style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1,
+                    color: panel == _Panel.pro ? PoseCamColors.accent : PoseCamColors.primary)),
+          ),
+        ]),
       ]),
     );
   }

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui';
+import 'package:flutter/painting.dart';
 
 import 'package:posecam/core/errors/camera_error.dart';
 import 'package:posecam/features/camera/camera_models.dart';
@@ -28,7 +28,18 @@ class FakeCameraService implements CameraService {
   Completer<void>? saveGate;
   CameraError? captureError;
 
+  /// Settings keys the fake camera rejects as unsupported (message mimics the engine).
+  Set<String> unsupportedKeys = {};
+
+  /// Current applied settings (as the engine would report them).
+  CameraSettings settings = const CameraSettings();
+  final settingsUpdates = <Map<String, Object?>>[];
+
+  /// When set, `updateSettings` waits for it (to test coalescing).
+  Completer<void>? settingsGate;
+
   final calls = <String>[];
+  bool? keptSettingsOnClose;
   final _events = StreamController<CameraEvent>.broadcast(sync: true);
   String? openCameraId;
   int _captureCount = 0;
@@ -61,8 +72,9 @@ class FakeCameraService implements CameraService {
   }
 
   @override
-  Future<CameraOpenInfo> open(String cameraId, {CaptureAspect aspect = CaptureAspect.ratio4x3}) async {
-    calls.add('open:$cameraId:${aspect.wire}');
+  Future<CameraOpenInfo> open(String cameraId, {CaptureAspect aspect = CaptureAspect.ratio4x3, Size? stillSize}) async {
+    calls.add('open:$cameraId:${aspect.wire}${stillSize == null ? '' : ':${stillSize.width.toInt()}x${stillSize.height.toInt()}'}');
+    if (openCameraId != null && openCameraId != cameraId) settings = const CameraSettings();
     if (openCameraId != null) emit(const CameraStateEvent('closed', null));
     emit(const CameraStateEvent('opening', null));
     final gate = openGate;
@@ -75,14 +87,16 @@ class FakeCameraService implements CameraService {
       throw error;
     }
     openCameraId = cameraId;
-    final info = openInfo(cameraId, aspect);
+    final info = openInfo(cameraId, aspect, settings: settings, stillSize: stillSize);
     emit(CameraStateEvent('previewing', info));
     return info;
   }
 
   @override
-  Future<void> close() async {
+  Future<void> close({bool keepSettings = false}) async {
     calls.add('close');
+    if (!keepSettings) settings = const CameraSettings();
+    keptSettingsOnClose = keepSettings;
     if (openCameraId != null) emit(const CameraStateEvent('closed', null));
     openCameraId = null;
   }
@@ -114,12 +128,64 @@ class FakeCameraService implements CameraService {
     );
   }
 
-  static CameraOpenInfo openInfo(String cameraId, CaptureAspect aspect) => CameraOpenInfo(
+  @override
+  Future<CameraSettings> updateSettings(Map<String, Object?> update) async {
+    calls.add('updateSettings');
+    settingsUpdates.add(update);
+    final gate = settingsGate;
+    if (gate != null) await gate.future;
+    for (final k in update.keys) {
+      if (unsupportedKeys.contains(k)) {
+        throw CameraError(CameraErrorCode.unsupported, 'Manual $k is not supported by this camera');
+      }
+    }
+    settings = _merge(settings, update);
+    return settings;
+  }
+
+  @override
+  Future<CameraSettings> focusAt(Offset point) async {
+    calls.add('focusAt:${point.dx.toStringAsFixed(2)},${point.dy.toStringAsFixed(2)}');
+    settings = _merge(settings, {'focusMode': 'point', 'focusPointX': point.dx, 'focusPointY': point.dy, 'aeAfLock': false});
+    return settings;
+  }
+
+  @override
+  Future<CameraSettings> resetFocus() async {
+    calls.add('resetFocus');
+    settings = _merge(settings, {'focusMode': 'continuous', 'focusPointX': null, 'focusPointY': null, 'aeAfLock': false});
+    return settings;
+  }
+
+  static CameraSettings _merge(CameraSettings s, Map<String, Object?> u) {
+    Object? pick(String k, Object? current) => u.containsKey(k) ? u[k] : current;
+    final derivedExposure = u.containsKey('iso') && u['iso'] != null && pick('exposureNs', s.exposureNs) == null ? 10000000 : null;
+    return CameraSettings.fromMap({
+      'zoomRatio': pick('zoomRatio', s.zoomRatio),
+      'evIndex': pick('evIndex', s.evIndex),
+      'iso': pick('iso', s.iso),
+      'exposureNs': pick('exposureNs', s.exposureNs),
+      'focusMode': pick('focusMode', s.focusMode.name),
+      'focusPointX': pick('focusPointX', s.focusPoint?.dx),
+      'focusPointY': pick('focusPointY', s.focusPoint?.dy),
+      'focusDistance': pick('focusDistance', s.focusDistance),
+      'aeAfLock': pick('aeAfLock', s.aeAfLock),
+      'awbMode': pick('awbMode', s.awbMode),
+      'kelvin': pick('kelvin', s.kelvin),
+      'flash': pick('flash', s.flash.name),
+      'derivedExposureNs': derivedExposure,
+    });
+  }
+
+  static CameraOpenInfo openInfo(String cameraId, CaptureAspect aspect,
+          {CameraSettings settings = const CameraSettings(), Size? stillSize}) =>
+      CameraOpenInfo(
         cameraId: cameraId,
         aspect: aspect,
         textureId: 1,
+        settings: settings,
         previewSize: aspect == CaptureAspect.ratio16x9 ? const Size(1920, 1080) : const Size(1440, 1080),
-        stillSize: aspect == CaptureAspect.ratio16x9 ? const Size(4080, 2296) : const Size(4080, 3060),
+        stillSize: stillSize ?? (aspect == CaptureAspect.ratio16x9 ? const Size(4080, 2296) : const Size(4080, 3060)),
         sensorOrientation: cameraId == '1' ? 270 : 90,
         facing: cameraId == '1' ? CameraFacing.front : CameraFacing.back,
         handlesCropAndRotation: false,
@@ -130,9 +196,27 @@ class FakeCameraService implements CameraService {
         'facing': 'back',
         'sensorOrientation': 90,
         'equivalentFocalLengthMm': 24.0,
+        'hasFlash': true,
+        'supportsManualSensor': true,
+        'supportsManualFocus': true,
+        'supportsTapToFocus': true,
+        'supportsTapToMeter': true,
+        'maxAfRegions': 1,
+        'isoRange': [50, 3200],
+        'exposureTimeRangeNs': [100000, 1000000000],
+        'exposureCompensationRange': [-12, 12],
+        'exposureCompensationStep': 1 / 6,
+        'minFocusDistanceDiopters': 10.0,
+        'awbModes': [1, 2, 3, 5, 6],
+        'zoomRatioRange': [0.6, 10.0],
+        'jpegHighResolutionSizes': [
+          [8160, 6120],
+        ],
         'jpegSizes': [
           [4080, 3060],
           [4080, 2296],
+          [3000, 3000],
+          [2048, 1536],
         ],
         'previewSizes': [
           [1440, 1080],

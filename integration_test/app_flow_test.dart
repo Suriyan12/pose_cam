@@ -54,7 +54,7 @@ void main() {
     await pumpUntil(tester, () => captureEnabled(tester), reason: 'camera ready');
     expect(find.byType(Texture), findsOneWidget);
     final outputText = tester.widget<Text>(find.byKey(const Key('outputSize'))).data!;
-    expect(outputText, matches(RegExp(r'^\d+ × \d+$')));
+    expect(outputText, matches(RegExp(r'^\d+ × \d+ · [\d.]+ MP$')));
 
     // Capture through the UI and wait for the gallery save confirmation.
     await tester.tap(find.byKey(const Key('captureButton')));

@@ -168,6 +168,7 @@ void main() {
     test('suspend closes the camera and ignores stale events; resume reopens', () async {
       await controller.suspend();
       expect(service.calls.last, 'close');
+      expect(service.keptSettingsOnClose, isTrue, reason: 'covered screen keeps manual settings');
       expect(controller.state.status, CameraStatus.closed);
 
       service.emit(CameraStateEvent('previewing', FakeCameraService.openInfo('0', CaptureAspect.ratio4x3)));
@@ -207,6 +208,7 @@ void main() {
       controller.dispose();
       disposed = true;
       expect(service.calls.last, 'close');
+      expect(service.keptSettingsOnClose, isFalse, reason: 'leaving the screen resets settings');
     });
   });
 }

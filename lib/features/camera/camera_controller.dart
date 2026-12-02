@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 
 import '../../core/errors/camera_error.dart';
 import 'camera_models.dart';
@@ -25,6 +26,20 @@ class CameraController extends ChangeNotifier {
 
   /// Incremented for every open request; results of superseded requests are ignored.
   int _openRequest = 0;
+
+  // Settings updates are coalesced: at most one in flight, later changes merged into the next.
+  Map<String, Object?>? _pendingSettings;
+  bool _settingsInFlight = false;
+
+  Timer? _countdownTimer;
+  final _notices = StreamController<String>.broadcast();
+
+  /// Transient user-facing messages (unsupported setting, resolution fallback...).
+  Stream<String> get notices => _notices.stream;
+
+  void _notice(String message) {
+    if (!_disposed) _notices.add(message);
+  }
 
   CameraState get state => _state;
 
@@ -94,10 +109,119 @@ class CameraController extends ChangeNotifier {
   }
 
   Future<void> setAspect(CaptureAspect aspect) async {
-    if (aspect == _state.aspect && _state.status == CameraStatus.ready) return;
+    if (aspect == _state.aspect && _state.stillSize == null && _state.status == CameraStatus.ready) return;
     if (_state.status == CameraStatus.capturing) return;
-    _update(_state.copyWith(aspect: aspect));
+    _update(_state.copyWith(aspect: aspect, stillSize: null));
     if (_state.cameraId != null) await _open();
+  }
+
+  /// Chooses an explicit capture resolution from the camera's reported JPEG sizes
+  /// (null = largest size of the current aspect).
+  Future<void> setStillSize(Size? size) async {
+    if (_state.status == CameraStatus.capturing) return;
+    _update(_state.copyWith(stillSize: size));
+    if (_state.cameraId != null) await _open();
+  }
+
+  // ------------------------------------------------------------------ pro controls
+
+  Future<void> setZoom(double ratio) => updateSettings({'zoomRatio': ratio});
+  Future<void> setEv(int index) => updateSettings({'evIndex': index});
+
+  /// null = automatic ISO.
+  Future<void> setIso(int? iso) => updateSettings({'iso': iso});
+
+  /// null = automatic shutter speed.
+  Future<void> setShutter(int? exposureNs) => updateSettings({'exposureNs': exposureNs});
+  Future<void> setManualFocus(double diopters) => updateSettings({'focusMode': 'manual', 'focusDistance': diopters});
+  Future<void> setWhiteBalance(int awbMode) => updateSettings({'awbMode': awbMode, 'kelvin': null});
+  Future<void> setKelvin(int kelvin) => updateSettings({'kelvin': kelvin});
+  Future<void> setFlash(FlashSetting flash) => updateSettings({'flash': flash.name});
+  Future<void> setAeAfLock(bool locked) => updateSettings({'aeAfLock': locked});
+
+  /// Back to continuous autofocus with whole-frame metering.
+  Future<void> resetFocus() => _settingsCall(_service.resetFocus);
+
+  /// Focus and meter at a normalized point (0..1) of the upright preview.
+  Future<void> focusAt(Offset point) => _settingsCall(() => _service.focusAt(point));
+
+  /// Focus/meter at [point] and lock exposure and focus there.
+  Future<void> focusAndLockAt(Offset point) async {
+    await focusAt(point);
+    await setAeAfLock(true);
+  }
+
+  Future<void> _settingsCall(Future<CameraSettings> Function() call) async {
+    if (_state.status != CameraStatus.ready) return;
+    try {
+      final applied = await call();
+      _update(_state.copyWith(settings: applied));
+    } on CameraError catch (e) {
+      _notice(_settingsMessage(e));
+    }
+  }
+
+  /// Sends a partial settings update. Coalesces rapid changes (slider drags, pinch zoom).
+  Future<void> updateSettings(Map<String, Object?> update) async {
+    if (_state.status != CameraStatus.ready && _state.status != CameraStatus.capturing) return;
+    _pendingSettings = {...?_pendingSettings, ...update};
+    if (_settingsInFlight) return;
+    _settingsInFlight = true;
+    try {
+      while (_pendingSettings != null && !_disposed) {
+        final next = _pendingSettings!;
+        _pendingSettings = null;
+        try {
+          final applied = await _service.updateSettings(next);
+          _update(_state.copyWith(settings: applied));
+        } on CameraError catch (e) {
+          _notice(_settingsMessage(e));
+        }
+      }
+    } finally {
+      _settingsInFlight = false;
+    }
+  }
+
+  /// Unsupported-setting messages from the engine are written for users; others are mapped.
+  String _settingsMessage(CameraError e) =>
+      e.code == CameraErrorCode.unsupported && e.details != null ? e.details! : e.userMessage;
+
+  // ------------------------------------------------------------------ self-timer
+
+  /// Counts down [seconds] then captures. Completes with the result, or null if cancelled.
+  Future<CaptureResult?> captureWithTimer(int seconds) async {
+    if (seconds <= 0) return capture();
+    if (!_state.canCapture) throw const CameraError(CameraErrorCode.invalidState, 'not ready');
+    final done = Completer<bool>();
+    var left = seconds;
+    _update(_state.copyWith(countdown: left));
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      left--;
+      if (left <= 0) {
+        t.cancel();
+        _countdownTimer = null;
+        _update(_state.copyWith(countdown: null));
+        if (!done.isCompleted) done.complete(true);
+      } else {
+        _update(_state.copyWith(countdown: left));
+      }
+    });
+    _countdownCompleter = done;
+    final proceed = await done.future;
+    _countdownCompleter = null;
+    if (!proceed || _disposed || !_state.canCapture) return null;
+    return capture();
+  }
+
+  Completer<bool>? _countdownCompleter;
+
+  void cancelCountdown() {
+    _countdownTimer?.cancel();
+    _countdownTimer = null;
+    _update(_state.copyWith(countdown: null));
+    final c = _countdownCompleter;
+    if (c != null && !c.isCompleted) c.complete(false);
   }
 
   Future<void> _open() async {
@@ -106,9 +230,9 @@ class CameraController extends ChangeNotifier {
     final request = ++_openRequest;
     _update(_state.copyWith(status: CameraStatus.opening, error: null));
     try {
-      final info = await _service.open(cameraId, aspect: _state.aspect);
+      final info = await _service.open(cameraId, aspect: _state.aspect, stillSize: _state.stillSize);
       if (request != _openRequest || _disposed) return;
-      _update(_state.copyWith(status: CameraStatus.ready, openInfo: info));
+      _update(_state.copyWith(status: CameraStatus.ready, openInfo: info, settings: info.settings, exposure: null));
     } on CameraError catch (e) {
       // A newer open (rapid switching) cancels older ones natively; that is not an error.
       if (request != _openRequest) return;
@@ -146,10 +270,11 @@ class CameraController extends ChangeNotifier {
   /// The camera screen is no longer visible (another route covers it): release the camera.
   Future<void> suspend() async {
     if (_suspended) return;
+    cancelCountdown();
     _suspended = true;
     _openRequest++;
     try {
-      await _service.close();
+      await _service.close(keepSettings: true);
     } on CameraError catch (e) {
       debugPrint('close on suspend failed: $e');
     }
@@ -166,9 +291,13 @@ class CameraController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _countdownTimer?.cancel();
+    final c = _countdownCompleter;
+    if (c != null && !c.isCompleted) c.complete(false);
     _disposed = true;
     _openRequest++;
     _events?.cancel();
+    _notices.close();
     _service.close().catchError((Object e) => debugPrint('close on dispose failed: $e'));
     super.dispose();
   }
@@ -192,12 +321,17 @@ class CameraController extends ChangeNotifier {
         _update(_state.copyWith(
           status: status,
           openInfo: info ?? _state.openInfo,
+          settings: info?.settings,
           error: status == CameraStatus.ready ? null : _state.error,
         ));
       case CameraErrorEvent(:final code, :final message):
         _fail(CameraError(CameraErrorCode.fromWire(code), message));
       case CameraOrientationEvent(:final degrees):
         _update(_state.copyWith(deviceOrientation: degrees));
+      case ExposureEvent(:final exposure):
+        _update(_state.copyWith(exposure: exposure));
+      case CameraWarningEvent(:final message):
+        _notice(message);
       case CaptureStartedEvent():
       case CaptureCompletedEvent():
         break;
