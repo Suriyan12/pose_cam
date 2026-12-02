@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../camera/engine_test_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -29,6 +30,15 @@ class HomeScreen extends StatelessWidget {
                 'Recreate any photo. Overlay a reference image on the live camera, '
                 'match the pose and framing, and capture at full sensor quality.',
                 style: text.bodyLarge?.copyWith(color: PoseCamColors.secondary, height: 1.4),
+              ),
+              const Spacer(),
+              OutlinedButton.icon(
+                key: const Key('openEngineTest'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const EngineTestScreen()),
+                ),
+                icon: const Icon(Icons.developer_mode),
+                label: const Text('Camera engine test'),
               ),
             ],
           ),

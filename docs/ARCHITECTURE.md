@@ -1,7 +1,8 @@
 # PoseCam — Technical Plan & Architecture
 
-Status: Phase 1 (inspect & plan). This document is the living architecture reference;
-sections are updated as each phase lands.
+Status: Phase 2 complete (native Camera2 engine: discovery, preview, switching, still
+capture, MediaStore saving, lifecycle). This document is the living architecture
+reference; sections are updated as each phase lands. Test evidence: docs/VERIFICATION.md.
 
 ---
 
@@ -248,26 +249,58 @@ file contents.
 
 ---
 
-## 6. Project structure (planned)
+## 6. Project structure
+
+Current (Phase 2). Files marked *planned* arrive in later phases.
 
 ```
 android/app/src/main/kotlin/com/posecam/app/
-  MainActivity.kt
-  camera/  CameraPlugin.kt  CameraEngine.kt  CameraCapabilities.kt
-           CaptureRequestFactory.kt  StillCapture.kt  CameraSettings.kt
-           OrientationTracker.kt  CameraErrors.kt
-  media/   MediaSaver.kt  ReferenceImageStore.kt
+  MainActivity.kt            registers CameraPlugin
+  camera/
+    CameraPlugin.kt          MethodChannel/EventChannel, runtime permission, activity lifecycle
+    CameraEngine.kt          single owner of CameraDevice/session; state machine; preview;
+                             AF-lock + AE-precapture still sequence; JPEG ImageReader
+    CameraCapabilities.kt    CameraCharacteristics -> capability model (sent to Dart)
+    CameraMath.kt            pure size selection / orientation / focal-length math (unit tested)
+    OrientationTracker.kt    accelerometer rotation -> JPEG_ORIENTATION
+    CameraErrors.kt          closed error-code set shared with Dart
+    CaptureRequestFactory.kt, CameraSettings.kt   planned (Phase 5 manual controls)
+  media/
+    MediaSaver.kt            MediaStore Pictures/PoseCam, IS_PENDING, unique names
+    ReferenceImageStore.kt   planned (Phase 4 photo picker)
+android/app/src/test/.../CameraMathTest.kt
 lib/
-  main.dart
-  core/     theme/  errors/  utils/
-  features/ home/  camera/ (service, controller, state, widgets/)  settings/
-test/  integration_test/
+  main.dart                  portrait lock, theme
+  core/theme/app_theme.dart
+  core/errors/camera_error.dart   error codes + user-facing messages
+  features/home/home_screen.dart
+  features/camera/
+    camera_models.dart       typed capability/open/capture/event models
+    camera_service.dart      channel wrapper (throws CameraError)
+    engine_test_screen.dart  Phase 2 engine verification UI (replaced by camera screen in Phase 3/4)
+    widgets/camera_preview.dart   Texture + rotation/mirroring (PreviewTransform)
+test/                        Dart unit/widget tests
+integration_test/camera_engine_test.dart   on-device engine tests
 ```
 
-(`CameraManager.kt`/`CameraPreview.kt` from the brief are folded into
-`CameraEngine`, since Android already has a `CameraManager` class and the preview
-is just one session output — separate files would add indirection without
-separating any real responsibility.)
+`CameraManager.kt`/`CameraPreview.kt` from the brief are folded into `CameraEngine`
+(Android already has a `CameraManager` class, and the preview is one session output).
+`StillCapture.kt` is folded in too: the capture sequence shares the session's state machine
+and threading, and splitting it would mean sharing all of that mutable state across files.
+
+### Phase 2 implementation notes
+- **Preview backend.** Flutter 3.44's `SurfaceProducer` uses an `ImageReader` on API 29+
+  (even with Impeller disabled), so buffers arrive in raw sensor orientation and Dart rotates
+  them by `SENSOR_ORIENTATION` (front: also mirrored). The SurfaceTexture branch
+  (`handlesCropAndRotation == true`) is kept for safety but not reachable on our minSdk.
+- **Still sizes.** Phase 2 chooses from `getOutputSizes(JPEG)` (the sizes covered by the
+  guaranteed stream-combination tables). High-resolution (`getHighResolutionOutputSizes`)
+  and ultra-high-resolution sensor modes are reported in capabilities and become selectable
+  in Phase 5, with a session-support check.
+- **Lifecycle is native-driven.** The engine remembers the requested configuration, closes on
+  `onActivityPaused` / `onSurfaceCleanup` and reopens on resume / `onSurfaceAvailable`.
+  Dart only observes `state` events.
+- **Events** are only ever sent on the main thread (`CameraEngine.sendEvent`).
 
 ---
 

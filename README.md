@@ -4,8 +4,11 @@ Offline Android camera for recreating reference photos: a transparent reference 
 is overlaid on a native Camera2 preview; captures come from the Camera2 still pipeline
 and never include the overlay.
 
-**Status:** Phase 1 complete (project initialized, toolchain verified, plan written).
-The camera engine is not implemented yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**Status:** Phase 2 complete: native Camera2 engine (camera discovery, live preview,
+camera switching, full-resolution still capture, MediaStore saving, lifecycle handling),
+reachable from the home screen's "Camera engine test" screen. The reference overlay and
+pro controls are not implemented yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+[docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Requirements
 
@@ -26,7 +29,24 @@ flutter build apk --release
 
 APKs are written to `build/app/outputs/flutter-apk/`.
 
-### Release signing
+## Testing
+
+```
+flutter test                                   # Dart unit + widget tests
+cd android && ./gradlew :app:testDebugUnitTest # Kotlin unit tests
+```
+
+On-device engine tests need a device/emulator with a camera, and the CAMERA permission
+granted beforehand (Flutter tests cannot answer the system permission dialog):
+
+```
+adb shell pm grant com.posecam.app android.permission.CAMERA
+flutter test integration_test/camera_engine_test.dart -d <device-id>
+```
+
+Install the app once (`flutter run` or `flutter install`) before granting the permission.
+
+## Release signing
 
 Create `android/key.properties` (git-ignored, never commit it):
 
@@ -40,7 +60,7 @@ keyPassword=...
 Without this file, release builds are signed with the debug key and must not be
 distributed.
 
-### Build notes
+## Build notes
 
 - `kotlin.incremental=false` is set in `android/gradle.properties`. Kotlin incremental
   caches fail when plugin sources (pub cache on `C:`) and the build directory are on
