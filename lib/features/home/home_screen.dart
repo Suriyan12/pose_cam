@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
-import '../camera/engine_test_screen.dart';
+import '../camera/camera_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -32,13 +32,17 @@ class HomeScreen extends StatelessWidget {
                 style: text.bodyLarge?.copyWith(color: PoseCamColors.secondary, height: 1.4),
               ),
               const Spacer(),
-              OutlinedButton.icon(
-                key: const Key('openEngineTest'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const EngineTestScreen()),
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: FilledButton.icon(
+                  key: const Key('openCamera'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const CameraScreen()),
+                  ),
+                  icon: const Icon(Icons.photo_camera_outlined),
+                  label: const Text('Open camera'),
                 ),
-                icon: const Icon(Icons.developer_mode),
-                label: const Text('Camera engine test'),
               ),
             ],
           ),

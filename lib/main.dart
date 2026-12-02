@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'core/navigation.dart';
 import 'core/theme/app_theme.dart';
 import 'features/home/home_screen.dart';
 
@@ -21,6 +22,7 @@ class PoseCamApp extends StatelessWidget {
       title: 'PoseCam',
       debugShowCheckedModeBanner: false,
       theme: PoseCamTheme.dark(),
+      navigatorObservers: [routeObserver],
       home: const HomeScreen(),
     );
   }

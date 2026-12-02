@@ -1,10 +1,11 @@
 // On-device test of the native Camera2 engine through the real platform channels.
-// Requires a device/emulator with a camera and the CAMERA permission already granted
-// (see README "Testing"); runtime permission dialogs cannot be answered from Flutter.
+// Run with `flutter drive` (see README "Testing"): the host driver grants CAMERA over adb.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:posecam/features/camera/camera_models.dart';
 import 'package:posecam/features/camera/camera_service.dart';
+
+import 'support.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -16,10 +17,7 @@ void main() {
       .first
       .timeout(const Duration(seconds: 20));
 
-  setUpAll(() async {
-    expect(await service.checkPermission(), PermissionStatus.granted,
-        reason: 'Grant CAMERA first: adb shell pm grant com.posecam.app android.permission.CAMERA');
-  });
+  setUpAll(waitForCameraPermission);
 
   tearDown(() => service.close());
 

@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:posecam/main.dart';
 
@@ -7,5 +8,6 @@ void main() {
 
     expect(find.text('PoseCam'), findsOneWidget);
     expect(find.textContaining('Recreate any photo'), findsOneWidget);
+    expect(find.byKey(const Key('openCamera')), findsOneWidget);
   });
 }

@@ -4,10 +4,10 @@ Offline Android camera for recreating reference photos: a transparent reference 
 is overlaid on a native Camera2 preview; captures come from the Camera2 still pipeline
 and never include the overlay.
 
-**Status:** Phase 2 complete: native Camera2 engine (camera discovery, live preview,
-camera switching, full-resolution still capture, MediaStore saving, lifecycle handling),
-reachable from the home screen's "Camera engine test" screen. The reference overlay and
-pro controls are not implemented yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+**Status:** Phase 3 complete: native Camera2 engine (camera discovery, live preview,
+camera switching, full-resolution still capture, MediaStore saving, lifecycle handling) and
+the Flutter camera screen ("Open camera" on Home). The reference overlay and pro controls
+are not implemented yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
 [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Requirements
@@ -36,15 +36,17 @@ flutter test                                   # Dart unit + widget tests
 cd android && ./gradlew :app:testDebugUnitTest # Kotlin unit tests
 ```
 
-On-device engine tests need a device/emulator with a camera, and the CAMERA permission
-granted beforehand (Flutter tests cannot answer the system permission dialog):
+On-device integration tests need a device/emulator with a camera. Run them with
+`flutter drive`: the host driver grants the CAMERA permission over adb (Flutter tests cannot
+answer the system dialog, and `flutter test integration_test` reinstalls the app, losing any
+earlier grant).
 
 ```
-adb shell pm grant com.posecam.app android.permission.CAMERA
-flutter test integration_test/camera_engine_test.dart -d <device-id>
+export ADB=/path/to/platform-tools/adb    # if adb is not on PATH
+export ANDROID_SERIAL=<device-id>
+flutter drive --driver=test_driver/integration_test.dart --target=integration_test/camera_engine_test.dart -d <device-id>
+flutter drive --driver=test_driver/integration_test.dart --target=integration_test/app_flow_test.dart -d <device-id>
 ```
-
-Install the app once (`flutter run` or `flutter install`) before granting the permission.
 
 ## Release signing
 

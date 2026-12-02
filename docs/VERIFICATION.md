@@ -50,3 +50,38 @@ hardware**, **Not implemented**.
 - `flutter test`: 7/7 passed
 - Kotlin JVM unit tests (`CameraMathTest`): 10/10 passed
 - `flutter test integration_test/camera_engine_test.dart -d emulator-5554`: 5/5 passed
+
+---
+
+## Phase 3 — Flutter camera service, state and lifecycle (2026-12-03, emulator)
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Camera screen opens real camera from Home | Tested | `app_flow_test` (integration): Home → "Open camera" → preview `Texture` → capture enabled; screenshot shows lens label `Back · 14mm`, aspect `4:3`, output `1280 × 960`. |
+| Capture through UI with saved confirmation | Tested | `app_flow_test`: snackbar `Saved to Pictures/PoseCam · W×H` with dimensions equal to the configured output; manual capture logged `Saved PoseCam_20261203_001456.jpg`. |
+| Capture available again before save completes | Tested | Controller unit test `is ready again before saving completes`; two quick captures both save (`pendingSaves` 2 → 0). |
+| Camera switching from UI | Tested | `app_flow_test` (lens label changes); widget test (front camera opened). Switch button hidden when only one facing exists (widget test). |
+| Aspect change from UI | Tested | `app_flow_test` (`16:9` shown, camera reopened); widget test (output `4080 × 2296` with fake). |
+| Superseded opens (rapid switching) don't surface errors | Tested | Controller unit test. |
+| Camera released when another route covers the screen; reopened on return | Tested | `app_flow_test`: native capture rejected (camera closed) while covered; capture enabled after pop. Widget test asserts `close`/`open` calls. |
+| Camera released when leaving the screen | Tested | `app_flow_test`: native capture rejected after Back; widget test. |
+| Native background/foreground transitions reflected in UI state | Tested | Controller unit tests with native event sequences (closed → opening → previewing); device behaviour verified in Phase 2. |
+| Errors shown with understandable text + Retry | Tested | Widget test (`cameraInUse` → message → Retry → preview); controller test for native `disconnected` event. |
+| Permission denied / permanently denied UI | Tested | Widget tests (Grant access → retry; Open settings → `openAppSettings`); device flow verified in Phase 2. Permission re-checked when returning from settings (app lifecycle `resumed`). |
+| Icons stay upright when the phone is rotated (portrait-locked UI) | Tested | Emulator rotated 90°: native log `device rotation 0 -> 90`, Dart received `CameraOrientationEvent`, screenshot shows top-bar text rotated with glyph tops toward world-up. |
+| Landscape photo orientation | Tested | Capture while rotated: EXIF 3; EXIF-applied image is upright 1280×960. |
+| Capture feedback (shutter blink, haptic) | Implemented, not tested | Blink visible in the UI; haptics cannot be observed on the emulator. |
+
+### Problems found during Phase 3 testing
+1. **Integration tests lost the CAMERA grant**: `flutter test integration_test` reinstalls and
+   uninstalls the app per file, so a grant made beforehand never survives. Fixed by running
+   them with `flutter drive` and a host driver (`test_driver/integration_test.dart`) that
+   grants the permission over adb; the tests wait for the grant (`integration_test/support.dart`).
+2. **Emulator System UI ANRs** under heavy load (guest load average ~12 on 4 vCPUs during test
+   runs). Emulator-side; PoseCam kept running.
+
+### Automated test results
+- `flutter analyze`: no issues
+- `flutter test`: 36/36 passed (models, controller, camera screen widgets, home)
+- Kotlin JVM unit tests: 10/10 passed
+- `flutter drive … camera_engine_test.dart`: passed; `flutter drive … app_flow_test.dart`: passed (emulator-5554)

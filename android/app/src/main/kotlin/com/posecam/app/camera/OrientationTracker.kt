@@ -21,6 +21,7 @@ class OrientationTracker(context: Context, private val onQuadrantChanged: (Int) 
             if (orientation == ORIENTATION_UNKNOWN) return // flat on a table: keep last value
             val quadrant = CameraMath.roundToQuadrant(orientation)
             if (quadrant != degrees) {
+                android.util.Log.d("PoseCam/Orientation", "device rotation $degrees -> $quadrant (raw $orientation)")
                 degrees = quadrant
                 onQuadrantChanged(quadrant)
             }

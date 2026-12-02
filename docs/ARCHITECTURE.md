@@ -1,7 +1,7 @@
 # PoseCam — Technical Plan & Architecture
 
-Status: Phase 2 complete (native Camera2 engine: discovery, preview, switching, still
-capture, MediaStore saving, lifecycle). This document is the living architecture
+Status: Phase 3 complete (native Camera2 engine + Flutter camera controller, camera
+screen, route-aware lifecycle). This document is the living architecture
 reference; sections are updated as each phase lands. Test evidence: docs/VERIFICATION.md.
 
 ---
@@ -251,7 +251,7 @@ file contents.
 
 ## 6. Project structure
 
-Current (Phase 2). Files marked *planned* arrive in later phases.
+Current (Phase 3). Files marked *planned* arrive in later phases.
 
 ```
 android/app/src/main/kotlin/com/posecam/app/
@@ -273,20 +273,40 @@ lib/
   main.dart                  portrait lock, theme
   core/theme/app_theme.dart
   core/errors/camera_error.dart   error codes + user-facing messages
+  core/navigation.dart       app-wide RouteObserver (camera released while covered)
   features/home/home_screen.dart
   features/camera/
     camera_models.dart       typed capability/open/capture/event models
     camera_service.dart      channel wrapper (throws CameraError)
-    engine_test_screen.dart  Phase 2 engine verification UI (replaced by camera screen in Phase 3/4)
+    camera_state.dart        immutable CameraState + CameraStatus
+    camera_controller.dart   ChangeNotifier: permission, selection, aspect, capture,
+                             suspend/resume; maps native events to state
+    camera_screen.dart       camera UI (top bar, preview, status overlays, shutter)
     widgets/camera_preview.dart   Texture + rotation/mirroring (PreviewTransform)
-test/                        Dart unit/widget tests
-integration_test/camera_engine_test.dart   on-device engine tests
+    widgets/capture_button.dart
+test/                        Dart unit/widget tests (test/fakes: FakeCameraService, test-only)
+integration_test/            on-device tests (engine API, full UI flow); run via flutter drive
+test_driver/integration_test.dart   host driver: grants CAMERA over adb, then runs the test
 ```
 
 `CameraManager.kt`/`CameraPreview.kt` from the brief are folded into `CameraEngine`
 (Android already has a `CameraManager` class, and the preview is one session output).
 `StillCapture.kt` is folded in too: the capture sequence shares the session's state machine
 and threading, and splitting it would mean sharing all of that mutable state across files.
+
+### Phase 3 implementation notes
+- **State ownership.** `CameraController` is the single source of truth for the camera
+  screen. Native `state` events drive `status`; command results (`open`, `capture`) fill in
+  details. Results of superseded `open` calls (rapid switching) are ignored via a request
+  counter.
+- **Capture throughput.** The shutter re-enables when native returns to `previewing` (right
+  after the JPEG is received), not when the save finishes; `pendingSaves` shows background
+  saving.
+- **Lifecycle layers.** App background / screen lock: native (Phase 2). Another route
+  covering the camera screen: `RouteAware` → `suspend()`/`resume()`. Leaving the screen:
+  `dispose()` → `close()`.
+- **Orientation.** The UI stays portrait; control icons rotate with the physical orientation
+  reported by the native `OrientationTracker`.
 
 ### Phase 2 implementation notes
 - **Preview backend.** Flutter 3.44's `SurfaceProducer` uses an `ImageReader` on API 29+
