@@ -4,7 +4,7 @@ Offline Android camera for recreating reference photos: a transparent reference 
 is overlaid on a native Camera2 preview; captures come from the Camera2 still pipeline
 and never include the overlay.
 
-**Status:** Phase 7 complete: native Camera2 engine (camera discovery, live preview,
+**Status:** Phase 8 complete (tested on a Samsung Galaxy S23 FE): native Camera2 engine (camera discovery, live preview,
 camera switching, full-resolution still capture, MediaStore saving, lifecycle handling),
 the camera screen, and the reference overlay (system photo picker, preview, recents,
 opacity, drag, pinch, rotate, reset, lock, hide, full-screen view), and professional

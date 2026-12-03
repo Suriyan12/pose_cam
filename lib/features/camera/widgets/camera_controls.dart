@@ -433,6 +433,18 @@ class CameraSettingsPanel extends StatelessWidget {
     return [...hr, ...standard];
   }
 
+  /// The choices shown in the panel: [resolutionChoices], plus the configured size when it
+  /// is a valid size that isn't among them, so the current selection is always visible.
+  static List<(Size, bool)> visibleResolutions(CameraInfo cam, CaptureAspect aspect, Size? configured) {
+    final choices = resolutionChoices(cam, aspect);
+    if (configured == null || choices.any((c) => c.$1 == configured)) return choices;
+    final hr = cam.jpegHighResolutionSizes.contains(configured);
+    if (!hr && !cam.jpegSizes.contains(configured)) return choices;
+    final all = [...choices, (configured, hr)];
+    all.sort((a, b) => (b.$1.width * b.$1.height).compareTo(a.$1.width * a.$1.height));
+    return all;
+  }
+
   @override
   Widget build(BuildContext context) {
     final cam = state.selectedCamera;
@@ -445,7 +457,7 @@ class CameraSettingsPanel extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _row('Timer', [
+            _row('Timer', selected: AppPreferences.timerChoices.indexOf(prefs.timerSeconds), [
               for (final t in AppPreferences.timerChoices)
                 Pill(
                   key: ValueKey('timer_$t'),
@@ -454,7 +466,7 @@ class CameraSettingsPanel extends StatelessWidget {
                   onTap: () => prefs.timerSeconds = t,
                 ),
             ]),
-            _row('Grid', [
+            _row('Grid', selected: GridType.values.indexOf(prefs.grid), [
               for (final g in GridType.values)
                 Pill(
                   key: ValueKey('gridType_${g.name}'),
@@ -464,7 +476,7 @@ class CameraSettingsPanel extends StatelessWidget {
                 ),
             ]),
             if (cam != null && cam.supportsRaw)
-              _row('RAW', [
+              _row('RAW', selected: state.raw ? 1 : 0, [
                 Pill(
                   key: const Key('rawOff'),
                   label: 'JPEG',
@@ -478,16 +490,29 @@ class CameraSettingsPanel extends StatelessWidget {
                   onTap: state.canReconfigure ? () => _setRaw(true) : null,
                 ),
               ]),
-            if (cam != null)
-              _row('Resolution', [
-                for (final (size, hr) in resolutionChoices(cam, state.aspect))
-                  Pill(
-                    key: ValueKey('res_${size.width.toInt()}x${size.height.toInt()}'),
-                    label: '${CameraFormat.megapixels(size.width, size.height)}${hr ? ' HR' : ''}',
-                    selected: configured == size,
-                    onTap: state.canReconfigure ? () => controller.setStillSize(size) : null,
+            if (cam != null) ...() {
+              final sizes = visibleResolutions(cam, state.aspect, configured);
+              return [
+                _row('Resolution', selected: sizes.indexWhere((c) => c.$1 == configured), [
+                  for (final (i, (size, hr)) in sizes.indexed)
+                    Pill(
+                      key: ValueKey('res_${size.width.toInt()}x${size.height.toInt()}'),
+                      label: '${CameraFormat.megapixels(size.width, size.height)}${hr ? ' HR' : ''}'
+                          '${i == 0 ? ' · Max' : ''}',
+                      selected: configured == size,
+                      onTap: state.canReconfigure ? () => controller.setStillSize(size) : null,
+                    ),
+                ]),
+                const Padding(
+                  key: Key('resolutionNote'),
+                  padding: EdgeInsets.only(left: 78, bottom: 4),
+                  child: Text(
+                    'Max is the largest photo this camera offers to apps.',
+                    style: TextStyle(color: PoseCamColors.secondary, fontSize: 11),
                   ),
-              ]),
+                ),
+              ];
+            }(),
           ],
         ),
       ),
@@ -499,7 +524,7 @@ class CameraSettingsPanel extends StatelessWidget {
     controller.setRaw(on);
   }
 
-  Widget _row(String title, List<Widget> children) => SizedBox(
+  Widget _row(String title, List<Widget> children, {required int selected}) => SizedBox(
     height: 40,
     child: Row(
       children: [
@@ -507,10 +532,53 @@ class CameraSettingsPanel extends StatelessWidget {
           width: 78,
           child: Text(title, style: const TextStyle(color: PoseCamColors.secondary, fontSize: 12)),
         ),
-        Expanded(
-          child: ListView(scrollDirection: Axis.horizontal, children: children),
-        ),
+        Expanded(child: _ChoiceRow(key: ValueKey('row_$title'), selected: selected, children: children)),
       ],
     ),
   );
+}
+
+/// A horizontally scrolling row of choices that keeps the selected one in view, so the
+/// current value is never hidden off-screen.
+class _ChoiceRow extends StatefulWidget {
+  const _ChoiceRow({super.key, required this.selected, required this.children});
+
+  final int selected;
+  final List<Widget> children;
+
+  @override
+  State<_ChoiceRow> createState() => _ChoiceRowState();
+}
+
+class _ChoiceRowState extends State<_ChoiceRow> {
+  final _selectedKey = GlobalKey();
+  int? _scrolledTo;
+
+  @override
+  Widget build(BuildContext context) {
+    final sel = widget.selected;
+    if (sel >= 0 && sel != _scrolledTo) {
+      final first = _scrolledTo == null;
+      _scrolledTo = sel;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _selectedKey.currentContext;
+        if (ctx != null && mounted) {
+          Scrollable.ensureVisible(
+            ctx,
+            alignment: 0.5,
+            duration: first ? Duration.zero : const Duration(milliseconds: 200),
+          );
+        }
+      });
+    }
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final (i, child) in widget.children.indexed)
+            i == sel ? KeyedSubtree(key: _selectedKey, child: child) : child,
+        ],
+      ),
+    );
+  }
 }

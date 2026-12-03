@@ -9,7 +9,7 @@ hardware**, **Not implemented**.
 | Device | Android | Notes |
 |---|---|---|
 | Emulator `Pixel_8_Pro` (x86_64, 16 KB pages) | API 37 | Camera 10 = back "virtual scene" (LIMITED, 1280×960 max JPEG, RAW yes, manual sensor no). Camera 1 = front emulated (FULL, 1920×1440 max JPEG, manual sensor yes, RAW yes). Software HAL: **not representative of image quality.** |
-| Physical device | — | **None tested yet.** |
+| Samsung Galaxy S23 FE (SM-S711B, Exynos 2200) | 16 (API 36), One UI build S711BXXSJGZI6 | Public cameras: 0 = back logical (FULL, zoom 0.55–8×, switches main/ultra-wide/tele), 1 = front 10 MP (LIMITED), 2 = ultra-wide 12 MP (LIMITED), 3 = front variant. Main JPEG max 4080×3060 (50 MP GN3, 4-in-1 binned); RAW 4080×3060; manual sensor on all; flash on back; **no** AE priority modes, **no** Kelvin (CCT) range, **no** ULTRA_HIGH_RESOLUTION capability. |
 
 ---
 
@@ -249,3 +249,63 @@ applied settings returned by the engine, and the saved JPEGs), not through the r
 - `flutter drive` (emulator-5554): `app_flow_test` passed (after fix 6); `camera_engine_test` 7/7,
   `storage_device_test` 5/5 and `pro_controls_device_test` 12/12 passed on the same build before
   the one-line snackbar fix
+
+---
+
+## Phase 8 — Real-device testing (2026-12-03, Galaxy S23 FE)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Camera engine on real Camera2 HAL | Tested | `camera_engine_test` 5/5 on the S23 FE: every public camera opens, previews and captures a full-size still; aspect sizes match; double capture rejected; close emits closed. |
+| Full-resolution stills | Tested | Pulled JPEGs: main 4080×3060, front 3648×2736, ultra-wide 4000×3000, matching each camera's largest public JPEG size. EXIF make/model `samsung SM-S711B`, focal length per lens (5.54 / 3.21 / 1.74 / 7.12 mm). |
+| Manual ISO + shutter reach the photo | Tested | `pro_controls_device_test`: ISO 200, 1/60 s requested → CaptureResult and EXIF both ISO 200, 0.01667 s. |
+| Focus, exposure compensation, zoom, flash/torch, settings persistence | Tested | `pro_controls_device_test` 11/11. At 8× the logical camera switched to the 7.12 mm telephoto by itself (EXIF). |
+| Unsupported controls hidden, never faked | Tested | Kelvin and ISO/shutter priority are absent on this phone; the device test's unsupported-control checks pass and the UI does not offer them. |
+| RAW (DNG) | Tested | `storage_device_test`: DNG at the full 4080×3060 RAW size saved next to the JPEG (TIFF `II*` header, 25 MB). |
+| Storage, gallery, delete, unique names | Tested | `storage_device_test` 5/5; `app_flow_test` 2/2 (overlay over live preview, capture still works). |
+| Overlay absent from photos | Tested | Overlay-test capture inspected: no reference image in the saved JPEG. |
+| Cold start (release) | Measured | `am start -W`, 5 runs after force-stop: 473, 306, 302, 324, 287 ms TotalTime. |
+| Shutter → JPEG latency | Measured | 0.39–1.67 s, including AF lock + AE precapture (0.99 s for the hand-held real-scene shot); MediaStore save 81–225 ms after the JPEG arrives. Slower than Samsung's own app; a candidate for later tuning (e.g. skipping precapture when AE is converged). |
+| Image quality (real scene) | Checked | Hand-held indoor shot, ISO 518, 1/33 s, f/1.8: correct exposure and natural colour; slightly soft at 100%, consistent with hand-held 1/33 s. One scene only. |
+| Release permissions | Tested | `dumpsys package`: only `android.permission.CAMERA`. |
+| Uninstall keeps photos | Tested | Uninstalled PoseCam with three of its photos in Pictures/PoseCam; all three remained. |
+| 50 MP mode for apps | **Unsupported on tested hardware** | See below. |
+| Flash firing in a dark scene, every zoom stop by hand, real pose session | **Not tested by hand** | Covered only by the automated torch/flash-mode and zoom tests. |
+
+### 50 MP experiment (S23 FE)
+The GN3 sensor's 8160×6120 mode appears only in Samsung's private
+`samsung.android.scaler.availablePictureStreamConfigurations` tag. A temporary probe (removed
+after the test) asked camera 0 for 8160×6120 directly:
+- JPEG, default pixel mode: session **configured**, buffer 8160×6120, but the JPEG inside is
+  **1920×1440** (2.8 MP, per its own header). Not a real 50 MP image.
+- JPEG or RAW with `SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION`: refused ("sensor pixel modes … are not valid").
+- RAW, default mode: refused ("no supported stream configurations").
+- `getHighResolutionOutputSizes`, the maximum-resolution stream map and `ULTRA_HIGH_RESOLUTION_SENSOR`: all empty or absent.
+
+Conclusion: 12.5 MP (binned, full field of view) is the real maximum for third-party apps on
+this phone. PoseCam doesn't offer a "50 MP" option here. On phones that publish
+high-resolution sizes, they appear automatically as "HR".
+
+### Problems found and fixed during Phase 8
+1. **A capture size chosen on one camera carried over to another**: picking 960×720 on the
+   front camera and switching back made the main camera shoot 0.7 MP with no option
+   highlighted (seen on the S23 FE). Capture size now resets to each camera's largest when
+   switching; verified on the phone (1.6 MP → front → back reopened at 4080×3060).
+2. **Selected option hidden off-screen** in the Grid/Resolution rows: rows now scroll the
+   current choice into view (screenshot on the phone).
+3. **Largest size unlabelled**: the top resolution reads "· Max" with a note that it is the
+   largest photo the camera offers to apps.
+All three are covered by widget tests that fail on the previous code.
+
+### Investigated, not a PoseCam problem
+- Camera errors 3–5 (request/result/buffer) in logcat during camera close are the framework
+  reporting in-flight frames aborted by `close()`; no `ERROR_CAMERA_DEVICE`, no failed test.
+- Photos missing from Pictures/PoseCam were found in Samsung Gallery's Recycle Bin
+  (`Android/.Trash/com.sec.android.gallery3d`): deleted through Gallery, not by PoseCam.
+
+### Automated test results
+- `flutter analyze`: no issues
+- `flutter test`: 123/123 passed
+- Kotlin JVM unit tests: 32/32 passed
+- `flutter drive` on the S23 FE: `camera_engine_test` 5/5, `storage_device_test` 5/5,
+  `pro_controls_device_test` 11/11, `app_flow_test` 2/2 (test counts exclude setUpAll/tearDownAll)

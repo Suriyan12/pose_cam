@@ -1,6 +1,6 @@
 # PoseCam — Technical Plan & Architecture
 
-Status: Phase 7 complete (native Camera2 engine, camera screen, reference overlay,
+Status: Phase 8 complete (native Camera2 engine, camera screen, reference overlay,
 professional controls, gallery/storage, RAW/DNG, design system and polish). This document is the living architecture
 reference; sections are updated as each phase lands. Test evidence: docs/VERIFICATION.md.
 

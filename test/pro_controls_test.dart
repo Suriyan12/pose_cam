@@ -205,12 +205,53 @@ void main() {
     final (service, _) = await pump(tester);
     await tester.tap(find.byKey(const Key('settingsToggle')));
     await tester.pumpAndSettle();
-    expect(find.text('49.9 MP HR'), findsOneWidget);
+    expect(find.text('49.9 MP HR · Max'), findsOneWidget);
+    expect(find.byKey(const Key('resolutionNote')), findsOneWidget);
     expect(find.text('3.1 MP'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('res_8160x6120')));
     await tester.pumpAndSettle();
     expect(service.calls.last, 'open:0:4:3:8160x6120');
     expect(find.text('8160 × 6120 · 49.9 MP'), findsOneWidget);
+  });
+
+  testWidgets('without high-res sizes the largest standard size is labelled Max', (tester) async {
+    final noHr = CameraInfo.fromMap({
+      'id': '0', 'facing': 'back', 'sensorOrientation': 90, 'equivalentFocalLengthMm': 23.0,
+      'jpegSizes': [[4080, 3060], [4000, 3000], [1920, 1440], [1440, 1080]],
+      'previewSizes': [[1440, 1080]],
+    });
+    await pump(tester, svc: FakeCameraService(cameras: [noHr, FakeCameraService.frontCamera()]));
+    await tester.tap(find.byKey(const Key('settingsToggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('12.5 MP · Max'), findsOneWidget);
+    expect(find.text('12.0 MP'), findsOneWidget);
+  });
+
+  testWidgets('a size picked on one camera does not carry over to another', (tester) async {
+    final (service, _) = await pump(tester);
+    await tester.tap(find.byKey(const Key('settingsToggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('res_2048x1536')));
+    await tester.pumpAndSettle();
+    expect(service.calls.last, 'open:0:4:3:2048x1536');
+    await tester.tap(find.byKey(const Key('switchCamera')));
+    await tester.pumpAndSettle();
+    expect(service.calls.last, 'open:1:4:3');
+    await tester.tap(find.byKey(const Key('switchCamera')));
+    await tester.pumpAndSettle();
+    expect(service.calls.last, 'open:0:4:3');
+  });
+
+  testWidgets('a selected choice beyond the row edge is scrolled into view', (tester) async {
+    final (_, prefs) = await pump(tester);
+    prefs.grid = GridType.golden;
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settingsToggle')));
+    await tester.pumpAndSettle();
+    final pill = tester.getRect(find.byKey(const ValueKey('gridType_golden')));
+    final screenWidth = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    expect(pill.left, greaterThanOrEqualTo(0));
+    expect(pill.right, lessThanOrEqualTo(screenWidth));
   });
 
   testWidgets('self-timer counts down on screen, then captures', (tester) async {

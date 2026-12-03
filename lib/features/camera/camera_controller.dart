@@ -103,7 +103,9 @@ class CameraController extends ChangeNotifier {
     if (cameraId == _state.cameraId && _state.status == CameraStatus.ready) return;
     if (!_state.cameras.any((c) => c.id == cameraId)) return;
     if (_state.status == CameraStatus.capturing) return;
-    _update(_state.copyWith(cameraId: cameraId));
+    // Capture sizes are per camera: a size picked on one lens must not carry over to
+    // another (it may be missing from that camera's list, or a tiny size there).
+    _update(_state.copyWith(cameraId: cameraId, stillSize: null));
     await _open();
   }
 
