@@ -309,3 +309,25 @@ All three are covered by widget tests that fail on the previous code.
 - Kotlin JVM unit tests: 32/32 passed
 - `flutter drive` on the S23 FE: `camera_engine_test` 5/5, `storage_device_test` 5/5,
   `pro_controls_device_test` 11/11, `app_flow_test` 2/2 (test counts exclude setUpAll/tearDownAll)
+
+---
+
+## Phase 9 — Release build and signing (2026-12-03, Galaxy S23 FE)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Release signing from `key.properties` or environment | Tested | Built with a throwaway test keystore (outside the repo, via `POSECAM_*` variables); `apksigner verify`: v2 signature valid, signer `CN=PoseCam TEST ONLY - do not distribute`. The `.aab` is signed by the same certificate (`keytool -printcert -jarfile`). |
+| Missing key refused when required | Tested | `POSECAM_REQUIRE_RELEASE_KEY=true` with no key → build fails: "a release key is required … but none is configured". |
+| Incomplete key settings refused | Tested | Only `POSECAM_STORE_FILE` set → build fails: "release signing is incomplete; missing: storePassword, keyAlias, keyPassword". |
+| No secrets in the repository | Tested | `git check-ignore`: `android/key.properties` ignored; `*.jks`/`*.keystore` ignored; only `android/key.properties.example` (placeholders) is committed. |
+| Split APKs per CPU type | Tested | `--split-per-abi`: arm64-v8a 17.2 MB, armeabi-v7a 14.7 MB, x86_64 18.6 MB (vs 48.0 MB fat APK); version codes 2001/1001/4001. |
+| App Bundle | Built | `app-release.aab` 46.9 MB, signed. Not uploaded to Play. |
+| Code shrinking | Tested | R8 ran (`mapping.txt` produced); shrunk release APK captures correctly on the S23 FE. |
+| Release manifest | Tested | `aapt2`: not debuggable, `allowBackup=false`, targetSdk 36. Runtime permission: only `CAMERA`. Also present: `com.posecam.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (signature-level, added by AndroidX, not user-visible). |
+| Signed APK on a real phone | Tested | arm64 APK installed on the S23 FE: cold start 911 / 388 / 443 ms; main-camera capture 4080×3060 saved (1.19 s shutter→JPEG), front capture 3648×2736 saved, saved message shown (screenshot). |
+| Build, signing and compatibility docs | Done | README (release builds, signing steps, outputs table, permissions), `docs/DEVICE_COMPATIBILITY.md`. |
+
+### Not done in this phase
+- No real release keystore was created. It must be the owner's own key with their own
+  passwords; see README "Release signing".
+- Not uploaded to Google Play; no Play pre-launch report.

@@ -4,21 +4,41 @@ Offline Android camera for recreating reference photos: a transparent reference 
 is overlaid on a native Camera2 preview; captures come from the Camera2 still pipeline
 and never include the overlay.
 
-**Status:** Phase 8 complete (tested on a Samsung Galaxy S23 FE): native Camera2 engine (camera discovery, live preview,
-camera switching, full-resolution still capture, MediaStore saving, lifecycle handling),
-the camera screen, and the reference overlay (system photo picker, preview, recents,
-opacity, drag, pinch, rotate, reset, lock, hide, full-screen view), and professional
-controls shown only where the camera supports them (zoom, tap/long-press focus and AE/AF lock,
-exposure compensation, ISO, shutter, manual focus, white balance incl. Kelvin on Android 16,
-flash/torch, timer, grids, capture resolution), optional RAW (DNG) capture, and an in-app
-view of PoseCam's photos, plus Settings & About and the final dark design system. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
-[docs/VERIFICATION.md](docs/VERIFICATION.md).
+**Status:** Phase 9 complete (release-ready; tested on a Samsung Galaxy S23 FE and the
+Android emulator).
+
+## Features
+
+- **Reference overlay:** choose any photo with the system photo picker (no storage
+  permission). Adjust opacity, drag, pinch to scale, rotate, reset, lock, hide, or view it
+  full screen. Recent references are kept on the device. The overlay is drawn only on
+  screen and is never part of a saved photo.
+- **Native Camera2 capture:** real still pipeline at each camera's largest supported size,
+  with focus lock and AE precapture before each shot. JPEG at quality 100. Optional RAW (DNG)
+  alongside the JPEG.
+- **Professional controls, shown only when the camera supports them:**
+  - zoom with lens presets, plus pinch to zoom;
+  - tap to focus/meter, long-press for AE/AF lock;
+  - exposure compensation;
+  - manual ISO and shutter (ISO or shutter priority on Android 16 where supported);
+  - manual focus distance;
+  - white balance presets, plus Kelvin on Android 16 where supported;
+  - flash and torch;
+  - self-timer, composition grids, capture aspect and resolution.
+- **Photos:** saved to `Pictures/PoseCam` through MediaStore with unique names and correct
+  EXIF orientation. In-app viewing and deleting of PoseCam's own photos, plus a shortcut to the system gallery.
+- **Private by design:** no account, no network, no ads, no analytics. The only runtime
+  permission is `CAMERA`.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+[docs/VERIFICATION.md](docs/VERIFICATION.md) (every claim with its test evidence) and
+[docs/DEVICE_COMPATIBILITY.md](docs/DEVICE_COMPATIBILITY.md).
 
 ## Requirements
 
 - Flutter 3.44.x (Dart 3.12)
 - JDK 17+ (Android Studio's bundled JBR 21 works)
-- Android SDK platform 36, build-tools 36.x
+- Android SDK platform 36, build-tools 36.x or newer
 - Device or emulator running Android 10 (API 29) or newer
 
 ## Build
@@ -28,10 +48,79 @@ flutter pub get
 flutter analyze
 flutter test
 flutter build apk --debug
-flutter build apk --release
 ```
 
-APKs are written to `build/app/outputs/flutter-apk/`.
+### Release builds
+
+```
+flutter build apk --release --split-per-abi   # one APK per CPU type (sideloading)
+flutter build appbundle --release             # .aab for Google Play
+```
+
+Outputs:
+
+| File | Size* | For |
+|---|---|---|
+| `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` | 17.2 MB | Almost all phones from 2017 on |
+| `build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk` | 14.7 MB | Older 32-bit phones |
+| `build/app/outputs/flutter-apk/app-x86_64-release.apk` | 18.6 MB | Emulators / x86 devices |
+| `build/app/outputs/bundle/release/app-release.aab` | 46.9 MB | Upload to Google Play (Play delivers ~17 MB per device) |
+
+\*Measured for 1.0.0. A plain `flutter build apk --release` builds one 48 MB "fat" APK
+containing all three CPU types. Release builds are shrunk with R8. The mapping file for
+de-obfuscating crash traces is at `build/app/outputs/mapping/release/mapping.txt`; keep it
+with each release.
+
+Split APKs get distinct version codes (`1001` armeabi-v7a, `2001` arm64-v8a, `4001`
+x86_64 for version `1.0.0+1`). Bump `version:` in `pubspec.yaml` for every release.
+
+Install a split APK over USB:
+
+```
+adb install build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+```
+
+## Release signing
+
+Release builds must be signed with your own private key. **Never commit the keystore or
+its passwords.** `key.properties`, `*.jks` and `*.keystore` are git-ignored.
+
+1. Create a keystore once, outside the repository, and choose your own passwords when
+   prompted (keytool ships with Android Studio in `jbr/bin`):
+
+   ```
+   keytool -genkeypair -v -keystore ~/posecam-release.jks -storetype PKCS12 \
+     -alias posecam -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+   Back up the `.jks` file and its passwords somewhere safe. Every future update must be
+   signed with the same key (for Play, enrol in Play App Signing).
+
+2. Provide the credentials in **one** of these two ways:
+   - **File:** copy `android/key.properties.example` to `android/key.properties` and fill
+     it in. Relative paths are resolved from `android/`.
+   - **Environment:** set `POSECAM_STORE_FILE`, `POSECAM_STORE_PASSWORD`,
+     `POSECAM_KEY_ALIAS` and `POSECAM_KEY_PASSWORD`, for example from CI secrets or a
+     password manager. The environment is used only when `android/key.properties` is absent.
+
+3. Build with the key required, so a missing key fails the build instead of silently
+   falling back to the debug key:
+
+   ```
+   POSECAM_REQUIRE_RELEASE_KEY=true flutter build apk --release --split-per-abi
+   ```
+
+   PowerShell: `$env:POSECAM_REQUIRE_RELEASE_KEY='true'; flutter build apk --release --split-per-abi`
+
+4. Check the signature:
+
+   ```
+   apksigner verify --print-certs build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+   ```
+
+Without credentials (and without the "require" flag), release builds are signed with the
+**debug key** and print a warning. They're fine for local testing, but must not be
+distributed. Incomplete credentials or a missing keystore file always fail the build.
 
 ## Testing
 
@@ -40,10 +129,11 @@ flutter test                                   # Dart unit + widget tests
 cd android && ./gradlew :app:testDebugUnitTest # Kotlin unit tests
 ```
 
-On-device integration tests need a device/emulator with a camera. Run them with
-`flutter drive`: the host driver grants the CAMERA permission over adb (Flutter tests cannot
-answer the system dialog, and `flutter test integration_test` reinstalls the app, losing any
-earlier grant).
+On-device integration tests need a device or emulator with a camera. Run them with
+`flutter drive`: the host driver grants the CAMERA permission over adb. Flutter tests
+can't answer the system dialog, and `flutter test integration_test` reinstalls the app,
+losing any earlier grant. `flutter drive` uninstalls the app when it finishes; photos in
+`Pictures/PoseCam` are kept.
 
 ```
 export ADB=/path/to/platform-tools/adb    # if adb is not on PATH
@@ -53,20 +143,6 @@ flutter drive --driver=test_driver/integration_test.dart --target=integration_te
 flutter drive --driver=test_driver/integration_test.dart --target=integration_test/pro_controls_device_test.dart -d <device-id>
 flutter drive --driver=test_driver/integration_test.dart --target=integration_test/storage_device_test.dart -d <device-id>
 ```
-
-## Release signing
-
-Create `android/key.properties` (git-ignored, never commit it):
-
-```
-storeFile=/absolute/path/to/posecam-release.jks
-storePassword=...
-keyAlias=posecam
-keyPassword=...
-```
-
-Without this file, release builds are signed with the debug key and must not be
-distributed.
 
 ## Build notes
 
@@ -78,4 +154,9 @@ distributed.
 
 ## Permissions
 
-`CAMERA` only. No storage permission, no `INTERNET` in release builds.
+- **Runtime:** `CAMERA` only. No storage, location or microphone permission, and no
+  `INTERNET` in release builds.
+- **Manifest:** release APKs also declare
+  `com.posecam.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. AndroidX adds this automatically:
+  it's a signature-level permission private to the app, users never see it, and it grants
+  nothing to other apps.
