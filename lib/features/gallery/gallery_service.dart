@@ -15,14 +15,14 @@ class GalleryItem {
   });
 
   factory GalleryItem.fromMap(Map<Object?, Object?> m) => GalleryItem(
-        uri: m['uri'] as String,
-        displayName: m['displayName'] as String? ?? '',
-        mimeType: m['mimeType'] as String? ?? 'image/*',
-        width: (m['width'] as num?)?.toInt() ?? 0,
-        height: (m['height'] as num?)?.toInt() ?? 0,
-        sizeBytes: (m['sizeBytes'] as num?)?.toInt() ?? 0,
-        dateTakenMs: (m['dateTakenMs'] as num?)?.toInt() ?? 0,
-      );
+    uri: m['uri'] as String,
+    displayName: m['displayName'] as String? ?? '',
+    mimeType: m['mimeType'] as String? ?? 'image/*',
+    width: (m['width'] as num?)?.toInt() ?? 0,
+    height: (m['height'] as num?)?.toInt() ?? 0,
+    sizeBytes: (m['sizeBytes'] as num?)?.toInt() ?? 0,
+    dateTakenMs: (m['dateTakenMs'] as num?)?.toInt() ?? 0,
+  );
 
   final String uri;
   final String displayName;
@@ -48,10 +48,10 @@ class GalleryException implements Exception {
   final String? details;
 
   String get userMessage => switch (code) {
-        'noViewer' => 'No app on this device can open this photo.',
-        'notOwned' => 'PoseCam can only manage photos it created.',
-        _ => 'The photo could not be opened.',
-      };
+    'noViewer' => 'No app on this device can open this photo.',
+    'notOwned' => 'PoseCam can only manage photos it created.',
+    _ => 'The photo could not be opened.',
+  };
 
   @override
   String toString() => 'GalleryException($code${details == null ? '' : ': $details'})';

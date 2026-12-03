@@ -1,7 +1,7 @@
 # PoseCam — Technical Plan & Architecture
 
-Status: Phase 6 complete (native Camera2 engine, camera screen, reference overlay,
-professional controls, gallery/storage, RAW/DNG). This document is the living architecture
+Status: Phase 7 complete (native Camera2 engine, camera screen, reference overlay,
+professional controls, gallery/storage, RAW/DNG, design system and polish). This document is the living architecture
 reference; sections are updated as each phase lands. Test evidence: docs/VERIFICATION.md.
 
 ---
@@ -251,7 +251,7 @@ file contents.
 
 ## 6. Project structure
 
-Current (Phase 6). Files marked *planned* arrive in later phases.
+Current (Phase 7). Files marked *planned* arrive in later phases.
 
 ```
 android/app/src/main/kotlin/com/posecam/app/
@@ -275,7 +275,7 @@ android/app/src/main/kotlin/com/posecam/app/
 android/app/src/test/.../CameraMathTest.kt
 lib/
   main.dart                  portrait lock, theme
-  core/theme/app_theme.dart
+  core/theme/app_theme.dart  design tokens (colour, spacing, text) + component themes
   core/errors/camera_error.dart   error codes + user-facing messages
   core/navigation.dart       app-wide RouteObserver<PageRoute> (camera released while covered)
   core/preferences.dart      grid + timer (shared_preferences)
@@ -295,6 +295,10 @@ lib/
     overlay/overlay_controller.dart  overlay state + resolution-independent transform math
     overlay/reference_overlay.dart   overlay drawing, gesture layer, full-screen reference
     overlay/overlay_controls.dart    visibility / opacity / lock / reset / full-screen row
+  features/settings/
+    settings_screen.dart            defaults, storage, privacy, permissions, About
+    app_info.dart                   version/permissions of the installed build (`posecam/app`)
+  shared/widgets/pill.dart          selectable pill used by camera panels and Settings
   features/gallery/
     gallery_service.dart            channel wrapper + GalleryItem
     gallery_screen.dart             PoseCam album grid, MediaThumbnail
@@ -310,6 +314,19 @@ test_driver/integration_test.dart   host driver: grants CAMERA over adb, then ru
 (Android already has a `CameraManager` class, and the preview is one session output).
 `StillCapture.kt` is folded in too: the capture sequence shares the session's state machine
 and threading, and splitting it would mean sharing all of that mutable state across files.
+
+### Phase 7 implementation notes
+- **Visual identity.** Black/charcoal surfaces, white primary controls, grey secondary text, one
+  amber accent reserved for *active* state (focus lock, manual values, selected panel, snackbar
+  action) so it never competes with the photo. All component styling lives in the theme.
+- **Brand.** Adaptive vector launcher icon (lens ring, subject, amber reference outline) with a
+  monochrome layer for themed icons; the same mark is drawn in Flutter on Home. Launch and
+  window backgrounds are black, including the Android 12+ splash.
+- **Startup.** The first frame never waits for I/O: `AppPreferences` starts with defaults and
+  notifies when stored values load; the camera screen follows preference changes via a listener.
+- **Camera ergonomics.** Screen kept on only while the camera is open; floating messages are
+  placed over the preview (measured from the preview's position) and dismissed when a panel
+  changes the layout; shutter press feedback and an animated last-photo thumbnail.
 
 ### Phase 6 implementation notes
 - **RAW/DNG.** With RAW enabled (user toggle, RAW-capable cameras only) the session adds a

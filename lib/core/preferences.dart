@@ -16,27 +16,48 @@ enum GridType {
 
 /// Small set of user preferences kept on the device (no cloud, no database).
 class AppPreferences extends ChangeNotifier {
-  AppPreferences._(this._prefs);
+  /// Starts with defaults; call [init] to load the stored values. The UI does not wait for it:
+  /// listeners are notified once the stored values arrive.
+  AppPreferences();
 
-  /// In-memory preferences for tests.
-  AppPreferences.memory() : _prefs = null;
+  /// In-memory preferences for tests (never touches device storage).
+  AppPreferences.memory() : _storageDisabled = true;
 
-  static Future<AppPreferences> load() async {
+  bool _storageDisabled = false;
+  bool _loaded = false;
+
+  /// Loads stored values from device storage and notifies listeners.
+  Future<void> init() async {
+    if (_storageDisabled || _loaded) return;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      return AppPreferences._(prefs).._read();
+      _prefs = await SharedPreferences.getInstance();
+      _read();
+      _loaded = true;
+      notifyListeners();
     } on Exception catch (e) {
       debugPrint('preferences unavailable, using defaults: $e');
-      return AppPreferences.memory();
     }
   }
 
   static const timerChoices = [0, 3, 10];
 
-  final SharedPreferences? _prefs;
+  SharedPreferences? _prefs;
   GridType _grid = GridType.none;
   int _timerSeconds = 0;
   bool _raw = false;
+  double _defaultOpacity = defaultOverlayOpacity;
+
+  /// Overlay opacity a new reference starts with (0..1).
+  static const defaultOverlayOpacity = 0.45;
+  double get defaultOpacity => _defaultOpacity;
+
+  set defaultOpacity(double value) {
+    final v = value.clamp(0.0, 1.0);
+    if (v == _defaultOpacity) return;
+    _defaultOpacity = v;
+    _prefs?.setDouble('defaultOpacity', v);
+    notifyListeners();
+  }
 
   GridType get grid => _grid;
   int get timerSeconds => _timerSeconds;
@@ -56,6 +77,7 @@ class AppPreferences extends ChangeNotifier {
     final t = _prefs?.getInt('timerSeconds') ?? 0;
     _timerSeconds = timerChoices.contains(t) ? t : 0;
     _raw = _prefs?.getBool('raw') ?? false;
+    _defaultOpacity = (_prefs?.getDouble('defaultOpacity') ?? defaultOverlayOpacity).clamp(0.0, 1.0);
   }
 
   set grid(GridType value) {

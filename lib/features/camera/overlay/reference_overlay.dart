@@ -19,46 +19,50 @@ class ReferenceOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final rect = constraints.biggest;
-      final base = OverlayTransform.fittedSize(rect, reference.aspectRatio);
-      return RepaintBoundary(
-        child: ClipRect(
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) {
-              if (!controller.visible || controller.fullScreen) return const SizedBox.expand();
-              final t = controller.transform;
-              final c = t.center(rect);
-              return Stack(children: [
-                Positioned(
-                  left: c.dx - base.width / 2,
-                  top: c.dy - base.height / 2,
-                  width: base.width,
-                  height: base.height,
-                  child: Transform.rotate(
-                    angle: t.rotation,
-                    child: Transform.scale(
-                      scale: t.scale,
-                      child: Image.file(
-                        File(reference.path),
-                        key: const Key('referenceOverlayImage'),
-                        fit: BoxFit.fill,
-                        gaplessPlayback: true,
-                        filterQuality: FilterQuality.medium,
-                        color: Color.fromRGBO(255, 255, 255, controller.opacity),
-                        colorBlendMode: BlendMode.modulate,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final rect = constraints.biggest;
+        final base = OverlayTransform.fittedSize(rect, reference.aspectRatio);
+        return RepaintBoundary(
+          child: ClipRect(
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) {
+                if (!controller.visible || controller.fullScreen) return const SizedBox.expand();
+                final t = controller.transform;
+                final c = t.center(rect);
+                return Stack(
+                  children: [
+                    Positioned(
+                      left: c.dx - base.width / 2,
+                      top: c.dy - base.height / 2,
+                      width: base.width,
+                      height: base.height,
+                      child: Transform.rotate(
+                        angle: t.rotation,
+                        child: Transform.scale(
+                          scale: t.scale,
+                          child: Image.file(
+                            File(reference.path),
+                            key: const Key('referenceOverlayImage'),
+                            fit: BoxFit.fill,
+                            gaplessPlayback: true,
+                            filterQuality: FilterQuality.medium,
+                            color: Color.fromRGBO(255, 255, 255, controller.opacity),
+                            colorBlendMode: BlendMode.modulate,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ]);
-            },
+                  ],
+                );
+              },
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 }
 
@@ -76,21 +80,20 @@ class ReferenceFullScreenView extends StatelessWidget {
       onTap: onClose,
       child: ColoredBox(
         color: Colors.black,
-        child: Stack(fit: StackFit.expand, children: [
-          InteractiveViewer(
-            maxScale: 6,
-            child: Image.file(File(reference.path), fit: BoxFit.contain, filterQuality: FilterQuality.medium),
-          ),
-          Positioned(
-            top: 8,
-            right: 8,
-            child: IconButton(
-              tooltip: 'Close reference',
-              icon: const Icon(Icons.close),
-              onPressed: onClose,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            InteractiveViewer(
+              maxScale: 6,
+              child: Image.file(File(reference.path), fit: BoxFit.contain, filterQuality: FilterQuality.medium),
             ),
-          ),
-        ]),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton(tooltip: 'Close reference', icon: const Icon(Icons.close), onPressed: onClose),
+            ),
+          ],
+        ),
       ),
     );
   }

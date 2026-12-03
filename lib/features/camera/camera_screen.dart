@@ -45,9 +45,9 @@ class CameraScreen extends StatefulWidget {
 }
 
 class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBindingObserver {
-  late final CameraController _controller = CameraController(widget.service ?? CameraService());
-  final OverlayController _overlay = OverlayController();
-  late AppPreferences _prefs = widget.preferences ?? AppPreferences.memory();
+  late final CameraController _controller = CameraController(widget.service ?? CameraService(), raw: _prefs.raw);
+  late final AppPreferences _prefs = widget.preferences ?? (AppPreferences()..init());
+  late final OverlayController _overlay = OverlayController(opacity: _prefs.defaultOpacity);
   late final GalleryService _gallery = widget.gallery ?? GalleryService();
   StreamSubscription<String>? _notices;
   bool _shutterBlink = false;
@@ -64,15 +64,7 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _notices = _controller.notices.listen(_showMessage);
-    if (widget.preferences == null) {
-      AppPreferences.load().then((p) {
-        if (!mounted) return;
-        setState(() => _prefs = p);
-        if (p.raw) _controller.setRaw(true);
-      });
-    } else if (_prefs.raw) {
-      _controller.setRaw(true);
-    }
+    _prefs.addListener(_onPreferences);
     _controller.initialize();
   }
 
@@ -88,6 +80,7 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
     routeObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
     _notices?.cancel();
+    _prefs.removeListener(_onPreferences);
     _controller.dispose();
     _overlay.dispose();
     super.dispose();
@@ -111,11 +104,44 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
     }
   }
 
+  final _previewKey = GlobalKey();
+
+  /// Messages float over the bottom of the preview, so they never cover the shutter, the overlay
+  /// controls or an open panel.
+  EdgeInsets _messageMargin() {
+    final box = _previewKey.currentContext?.findRenderObject() as RenderBox?;
+    final screen = MediaQuery.sizeOf(context).height;
+    if (box == null || !box.hasSize) return const EdgeInsets.fromLTRB(16, 0, 16, 140);
+    final previewBottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+    return EdgeInsets.fromLTRB(16, 0, 16, (screen - previewBottom + 12).clamp(16.0, screen * 0.8));
+  }
+
+  SnackBar _message(
+    Widget content, {
+    Key? key,
+    Duration duration = const Duration(seconds: 3),
+    SnackBarAction? action,
+  }) => SnackBar(
+    key: key,
+    content: content,
+    duration: duration,
+    action: action,
+    // A custom margin is only valid for floating snackbars; don't rely on the app theme for it.
+    behavior: SnackBarBehavior.floating,
+    margin: _messageMargin(),
+  );
+
+  /// Keeps the session in line with preferences (e.g. RAW turned on in Settings, or stored values
+  /// arriving after startup).
+  void _onPreferences() {
+    if (_controller.state.raw != _prefs.raw) _controller.setRaw(_prefs.raw);
+  }
+
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 3)));
+      ..showSnackBar(_message(Text(message)));
   }
 
   Future<void> _onShutter() async {
@@ -140,20 +166,16 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
       messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(
+          _message(
+            Text('Saved to Pictures/PoseCam · ${saved.width}×${saved.height}${saved.rawUri != null ? ' + DNG' : ''}'),
             key: const Key('savedSnackBar'),
-            content: Text(
-              'Saved to Pictures/PoseCam · ${saved.width}×${saved.height}'
-              '${saved.rawUri != null ? ' + DNG' : ''}',
-            ),
-            duration: const Duration(seconds: 3),
             action: SnackBarAction(label: 'View', onPressed: () => _view(saved)),
           ),
         );
     } on CameraError catch (e) {
       messenger
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(e.userMessage)));
+        ..showSnackBar(_message(Text(e.userMessage)));
     }
   }
 
@@ -173,7 +195,11 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
     });
   }
 
-  void _togglePanel(_Panel p) => setState(() => _panel = _panel == p ? _Panel.none : p);
+  /// Panels change the layout under any floating message, so dismiss it when one opens/closes.
+  void _togglePanel(_Panel p) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() => _panel = _panel == p ? _Panel.none : p);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +213,7 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
             return Column(
               children: [
                 _TopBar(state: s, controller: _controller),
-                Expanded(child: _buildPreviewArea(s)),
+                Expanded(key: _previewKey, child: _buildPreviewArea(s)),
                 if (widget.reference != null)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -351,7 +377,7 @@ class _SmallPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.black54,
+    color: PoseCamColors.scrim,
     shape: const StadiumBorder(),
     child: InkWell(
       customBorder: const StadiumBorder(),
@@ -382,12 +408,8 @@ class _ExposureReadout extends StatelessWidget {
     if (parts.isEmpty) return const SizedBox.shrink();
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      color: Colors.black54,
-      child: Text(
-        parts.join('  ·  '),
-        key: const Key('exposureReadout'),
-        style: const TextStyle(fontSize: 11, fontFeatures: [FontFeature.tabularFigures()]),
-      ),
+      decoration: BoxDecoration(color: PoseCamColors.scrim, borderRadius: BorderRadius.circular(6)),
+      child: Text(parts.join('  ·  '), key: const Key('exposureReadout'), style: PoseCamText.readout),
     );
   }
 }
@@ -574,24 +596,35 @@ class _LastCaptureThumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final last = state.lastCapture;
-    if (last == null) return const SizedBox(width: 44, height: 44);
-    return Semantics(
-      button: true,
-      label: 'View last photo',
-      child: GestureDetector(
-        key: const Key('lastCaptureThumbnail'),
-        onTap: onTap,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: MediaThumbnail(key: ValueKey(last.uri), service: gallery, uri: last.uri, size: 132),
-          ),
-        ),
-      ),
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 260),
+      switchInCurve: Curves.easeOutBack,
+      transitionBuilder: (child, anim) => ScaleTransition(scale: anim, child: child),
+      child: last == null ? const SizedBox(key: ValueKey('noThumb'), width: 44, height: 44) : _thumb(last),
     );
   }
+
+  Widget _thumb(CaptureResult last) => Semantics(
+    key: ValueKey(last.uri),
+    button: true,
+    label: 'View last photo',
+    child: GestureDetector(
+      key: const Key('lastCaptureThumbnail'),
+      onTap: onTap,
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          border: Border.all(color: PoseCamColors.primary.withValues(alpha: 0.8), width: 1.5),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: MediaThumbnail(service: gallery, uri: last.uri, size: 132),
+        ),
+      ),
+    ),
+  );
 }
 
 class _StatusOverlay extends StatelessWidget {

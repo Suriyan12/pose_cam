@@ -79,37 +79,50 @@ class FocusIndicator extends StatelessWidget {
     final color = exposure?.focusFailed == true
         ? PoseCamColors.error
         : (locked || exposure?.focusLocked == true)
-            ? PoseCamColors.accent
-            : PoseCamColors.primary;
-    return LayoutBuilder(builder: (context, c) {
-      final x = (point.dx * c.maxWidth).clamp(size / 2, c.maxWidth - size / 2);
-      final y = (point.dy * c.maxHeight).clamp(size / 2, c.maxHeight - size / 2);
-      return Stack(children: [
-        Positioned(
-          left: x - size / 2,
-          top: y - size / 2,
-          child: IgnorePointer(
-            child: Column(children: [
-              AnimatedContainer(
-                key: const Key('focusIndicator'),
-                duration: const Duration(milliseconds: 150),
-                width: size,
-                height: size,
-                decoration: BoxDecoration(border: Border.all(color: color, width: 1.5)),
-              ),
-              if (locked)
-                Container(
-                  margin: const EdgeInsets.only(top: 4),
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  color: PoseCamColors.accent,
-                  child: const Text('AE/AF LOCK',
-                      style: TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
+        ? PoseCamColors.accent
+        : PoseCamColors.primary;
+    return LayoutBuilder(
+      builder: (context, c) {
+        final x = (point.dx * c.maxWidth).clamp(size / 2, c.maxWidth - size / 2);
+        final y = (point.dy * c.maxHeight).clamp(size / 2, c.maxHeight - size / 2);
+        return Stack(
+          children: [
+            Positioned(
+              left: x - size / 2,
+              top: y - size / 2,
+              child: IgnorePointer(
+                child: Column(
+                  children: [
+                    AnimatedContainer(
+                      key: const Key('focusIndicator'),
+                      duration: const Duration(milliseconds: 150),
+                      width: size,
+                      height: size,
+                      decoration: BoxDecoration(border: Border.all(color: color, width: 1.5)),
+                    ),
+                    if (locked)
+                      Container(
+                        margin: const EdgeInsets.only(top: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        color: PoseCamColors.accent,
+                        child: const Text(
+                          'AE/AF LOCK',
+                          style: TextStyle(
+                            color: Colors.black,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-            ]),
-          ),
-        ),
-      ]);
-    });
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
 }
 
@@ -120,17 +133,17 @@ class CountdownOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-        child: Center(
-          child: Text(
-            '$seconds',
-            key: const Key('countdown'),
-            style: TextStyle(
-              fontSize: 96,
-              fontWeight: FontWeight.w200,
-              color: Colors.white,
-              shadows: [Shadow(blurRadius: 12, color: Colors.black.withValues(alpha: 0.6))],
-            ),
-          ),
+    child: Center(
+      child: Text(
+        '$seconds',
+        key: const Key('countdown'),
+        style: TextStyle(
+          fontSize: 96,
+          fontWeight: FontWeight.w200,
+          color: Colors.white,
+          shadows: [Shadow(blurRadius: 12, color: Colors.black.withValues(alpha: 0.6))],
         ),
-      );
+      ),
+    ),
+  );
 }

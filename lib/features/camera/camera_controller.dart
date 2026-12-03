@@ -16,7 +16,7 @@ import 'camera_state.dart';
 /// is disposed.
 class CameraController extends ChangeNotifier {
   CameraController(this._service, {CaptureAspect aspect = CaptureAspect.ratio4x3, bool raw = false})
-      : _state = CameraState(aspect: aspect, raw: raw);
+    : _state = CameraState(aspect: aspect, raw: raw);
 
   final CameraService _service;
   CameraState _state;
@@ -59,18 +59,26 @@ class CameraController extends ChangeNotifier {
       if (permission != PermissionStatus.granted) permission = await _service.requestPermission();
       if (_disposed) return;
       if (permission != PermissionStatus.granted) {
-        _update(_state.copyWith(
-          status: permission == PermissionStatus.permanentlyDenied
-              ? CameraStatus.permissionPermanentlyDenied
-              : CameraStatus.permissionDenied,
-          error: const CameraError(CameraErrorCode.permissionDenied),
-        ));
+        _update(
+          _state.copyWith(
+            status: permission == PermissionStatus.permanentlyDenied
+                ? CameraStatus.permissionPermanentlyDenied
+                : CameraStatus.permissionDenied,
+            error: const CameraError(CameraErrorCode.permissionDenied),
+          ),
+        );
         return;
       }
       final cameras = await _service.getCameras();
       if (_disposed) return;
       if (cameras.isEmpty) {
-        _update(_state.copyWith(status: CameraStatus.noCamera, cameras: cameras, error: const CameraError(CameraErrorCode.noCamera)));
+        _update(
+          _state.copyWith(
+            status: CameraStatus.noCamera,
+            cameras: cameras,
+            error: const CameraError(CameraErrorCode.noCamera),
+          ),
+        );
         return;
       }
       final initial = cameras.firstWhere((c) => c.facing == CameraFacing.back, orElse: () => cameras.first);
@@ -265,11 +273,13 @@ class CameraController extends ChangeNotifier {
       debugPrint('capture failed: $e');
       rethrow;
     } finally {
-      _update(_state.copyWith(
-        pendingSaves: _state.pendingSaves > 0 ? _state.pendingSaves - 1 : 0,
-        // If no state event moved us on (e.g. capture rejected), fall back to ready.
-        status: _state.status == CameraStatus.capturing ? CameraStatus.ready : null,
-      ));
+      _update(
+        _state.copyWith(
+          pendingSaves: _state.pendingSaves > 0 ? _state.pendingSaves - 1 : 0,
+          // If no state event moved us on (e.g. capture rejected), fall back to ready.
+          status: _state.status == CameraStatus.capturing ? CameraStatus.ready : null,
+        ),
+      );
     }
   }
 
@@ -326,12 +336,14 @@ class CameraController extends ChangeNotifier {
         if (_suspended && status != CameraStatus.closed) return;
         // Keep a specific error visible rather than replacing it with a bare "closed".
         if (_state.status == CameraStatus.error && status == CameraStatus.closed) return;
-        _update(_state.copyWith(
-          status: status,
-          openInfo: info ?? _state.openInfo,
-          settings: info?.settings,
-          error: status == CameraStatus.ready ? null : _state.error,
-        ));
+        _update(
+          _state.copyWith(
+            status: status,
+            openInfo: info ?? _state.openInfo,
+            settings: info?.settings,
+            error: status == CameraStatus.ready ? null : _state.error,
+          ),
+        );
       case CameraErrorEvent(:final code, :final message):
         _fail(CameraError(CameraErrorCode.fromWire(code), message));
       case CameraOrientationEvent(:final degrees):

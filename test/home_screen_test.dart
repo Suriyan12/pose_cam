@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:posecam/core/navigation.dart';
+import 'package:posecam/core/preferences.dart';
 import 'package:posecam/core/theme/app_theme.dart';
 import 'package:posecam/features/camera/camera_screen.dart';
 import 'package:posecam/features/home/home_screen.dart';
@@ -28,7 +29,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       theme: PoseCamTheme.dark(),
       navigatorObservers: [routeObserver],
-      home: HomeScreen(referenceService: refs, cameraService: camera),
+      home: HomeScreen(preferences: AppPreferences.memory(), referenceService: refs, cameraService: camera),
     ));
     await tester.pumpAndSettle();
   }

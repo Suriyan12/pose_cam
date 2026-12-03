@@ -41,21 +41,96 @@ abstract final class CameraFormat {
 
   /// Third-stop ISO scale, limited to [min, max] with the range ends included.
   static List<int> isoStops(int min, int max) {
-    const scale = [25, 32, 40, 50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000,
-      2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800, 16000, 20000, 25600, 51200, 102400];
-    return {min, for (final v in scale) if (v > min && v < max) v, max}.toList()..sort();
+    const scale = [
+      25,
+      32,
+      40,
+      50,
+      64,
+      80,
+      100,
+      125,
+      160,
+      200,
+      250,
+      320,
+      400,
+      500,
+      640,
+      800,
+      1000,
+      1250,
+      1600,
+      2000,
+      2500,
+      3200,
+      4000,
+      5000,
+      6400,
+      8000,
+      10000,
+      12800,
+      16000,
+      20000,
+      25600,
+      51200,
+      102400,
+    ];
+    return {
+      min,
+      for (final v in scale)
+        if (v > min && v < max) v,
+      max,
+    }.toList()..sort();
   }
 
   /// Common shutter speeds (ns) within [minNs, maxNs], range ends included.
   static List<int> shutterStops(int minNs, int maxNs) {
-    const denominators = [8000, 6400, 5000, 4000, 3200, 2500, 2000, 1600, 1250, 1000, 800, 640, 500, 400, 320, 250, 200,
-      160, 125, 100, 80, 60, 50, 40, 30, 25, 20, 15, 13, 10, 8, 6, 5, 4, 3];
+    const denominators = [
+      8000,
+      6400,
+      5000,
+      4000,
+      3200,
+      2500,
+      2000,
+      1600,
+      1250,
+      1000,
+      800,
+      640,
+      500,
+      400,
+      320,
+      250,
+      200,
+      160,
+      125,
+      100,
+      80,
+      60,
+      50,
+      40,
+      30,
+      25,
+      20,
+      15,
+      13,
+      10,
+      8,
+      6,
+      5,
+      4,
+      3,
+    ];
     const seconds = [0.5, 1, 2, 4, 8, 15, 30];
-    final values = <int>{
-      for (final d in denominators) (1e9 / d).round(),
-      for (final s in seconds) (s * 1e9).round(),
-    };
-    return {minNs, for (final v in values) if (v > minNs && v < maxNs) v, maxNs}.toList()..sort();
+    final values = <int>{for (final d in denominators) (1e9 / d).round(), for (final s in seconds) (s * 1e9).round()};
+    return {
+      minNs,
+      for (final v in values)
+        if (v > minNs && v < maxNs) v,
+      maxNs,
+    }.toList()..sort();
   }
 
   /// The stop in [stops] closest to [value].

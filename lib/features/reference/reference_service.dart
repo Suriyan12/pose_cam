@@ -7,11 +7,11 @@ class ReferenceImage {
   const ReferenceImage({required this.path, required this.width, required this.height, this.modifiedMs = 0});
 
   factory ReferenceImage.fromMap(Map<Object?, Object?> m) => ReferenceImage(
-        path: m['path'] as String,
-        width: (m['width'] as num).toInt(),
-        height: (m['height'] as num).toInt(),
-        modifiedMs: (m['modifiedMs'] as num?)?.toInt() ?? 0,
-      );
+    path: m['path'] as String,
+    width: (m['width'] as num).toInt(),
+    height: (m['height'] as num).toInt(),
+    modifiedMs: (m['modifiedMs'] as num?)?.toInt() ?? 0,
+  );
 
   final String path;
   final int width;
@@ -34,13 +34,13 @@ class ReferenceException implements Exception {
   final String? details;
 
   String get userMessage => switch (code) {
-        'unsupportedImage' => 'This file is not a supported image. Choose a JPEG or PNG photo.',
-        'imageTooLarge' => 'This image is too large to load on this device.',
-        'unreadableImage' => 'The selected image could not be opened.',
-        'pickerUnavailable' => 'No photo picker is available on this device.',
-        'saveFailed' => 'The reference photo could not be stored. Check free storage space.',
-        _ => 'The reference photo could not be loaded.',
-      };
+    'unsupportedImage' => 'This file is not a supported image. Choose a JPEG or PNG photo.',
+    'imageTooLarge' => 'This image is too large to load on this device.',
+    'unreadableImage' => 'The selected image could not be opened.',
+    'pickerUnavailable' => 'No photo picker is available on this device.',
+    'saveFailed' => 'The reference photo could not be stored. Check free storage space.',
+    _ => 'The reference photo could not be loaded.',
+  };
 
   @override
   String toString() => 'ReferenceException($code${details == null ? '' : ': $details'})';

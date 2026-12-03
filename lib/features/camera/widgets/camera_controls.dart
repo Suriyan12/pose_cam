@@ -3,41 +3,12 @@ import 'package:flutter/material.dart';
 import '../../../core/preferences.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/camera_format.dart';
+import '../../../shared/widgets/pill.dart';
 import '../camera_controller.dart';
 import '../camera_models.dart';
 import '../camera_state.dart';
 
 const _chipText = TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.2);
-
-class _Pill extends StatelessWidget {
-  const _Pill({required this.label, required this.selected, required this.onTap, super.key});
-
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 3),
-    child: Material(
-      color: selected ? PoseCamColors.primary : PoseCamColors.surface,
-      shape: const StadiumBorder(),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          child: Text(
-            label,
-            style: _chipText.copyWith(
-              color: selected ? PoseCamColors.black : (onTap == null ? PoseCamColors.secondary : PoseCamColors.primary),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
 
 // ------------------------------------------------------------------ zoom
 
@@ -66,7 +37,7 @@ class ZoomBar extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           for (final z in presets)
-            _Pill(
+            Pill(
               key: ValueKey('zoom_$z'),
               label: (z - current).abs() < 0.05 ? CameraFormat.zoom(current) : CameraFormat.zoom(z),
               selected: (z - current).abs() < 0.05,
@@ -193,14 +164,14 @@ class _ProControlsPanelState extends State<ProControlsPanel> {
             child: Row(
               children: [
                 for (final t in tabs)
-                  _Pill(
+                  Pill(
                     key: ValueKey('proTab_${t.name}'),
                     label: _tabLabel(t, s, cam),
                     selected: t == tab,
                     onTap: () => setState(() => _tab = t),
                   ),
                 if (cam.supportsTapToFocus || cam.supportsTapToMeter)
-                  _Pill(
+                  Pill(
                     key: const Key('aeAfLock'),
                     label: s.aeAfLock ? 'AE/AF LOCKED' : 'AE/AF LOCK',
                     selected: s.aeAfLock,
@@ -279,7 +250,7 @@ class _ProControlsPanelState extends State<ProControlsPanel> {
         final current = _dragFocus ?? (s.focusMode == FocusMode.manual ? 1 - (s.focusDistance ?? 0) / maxD : 1.0);
         return Row(
           children: [
-            _Pill(
+            Pill(
               key: const Key('autoFocus'),
               label: 'AF',
               selected: s.focusMode != FocusMode.manual,
@@ -318,14 +289,14 @@ class _ProControlsPanelState extends State<ProControlsPanel> {
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 children: [
                   for (final m in cam.whiteBalancePresets)
-                    _Pill(
+                    Pill(
                       key: ValueKey('wb_$m'),
                       label: AwbMode.label(m),
                       selected: s.kelvin == null && s.awbMode == m,
                       onTap: enabled ? () => c.setWhiteBalance(m) : null,
                     ),
                   if (kr != null)
-                    _Pill(
+                    Pill(
                       key: const Key('wb_kelvin'),
                       label: s.kelvin != null ? CameraFormat.kelvin(s.kelvin!) : 'Kelvin',
                       selected: s.kelvin != null,
@@ -415,7 +386,7 @@ class _StopListState extends State<_StopList> {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       child: Row(
         children: [
-          _Pill(
+          Pill(
             key: ValueKey('${widget.keyPrefix}_auto'),
             label: widget.autoLabel,
             selected: widget.autoSelected,
@@ -424,7 +395,7 @@ class _StopListState extends State<_StopList> {
           for (final v in widget.values)
             KeyedSubtree(
               key: v == target ? _focusKey : null,
-              child: _Pill(
+              child: Pill(
                 key: ValueKey('${widget.keyPrefix}_$v'),
                 label: widget.label(v),
                 selected: !widget.autoSelected && v == nearestSelected,
@@ -476,7 +447,7 @@ class CameraSettingsPanel extends StatelessWidget {
           children: [
             _row('Timer', [
               for (final t in AppPreferences.timerChoices)
-                _Pill(
+                Pill(
                   key: ValueKey('timer_$t'),
                   label: t == 0 ? 'Off' : '${t}s',
                   selected: prefs.timerSeconds == t,
@@ -485,7 +456,7 @@ class CameraSettingsPanel extends StatelessWidget {
             ]),
             _row('Grid', [
               for (final g in GridType.values)
-                _Pill(
+                Pill(
                   key: ValueKey('gridType_${g.name}'),
                   label: g.label,
                   selected: prefs.grid == g,
@@ -494,13 +465,13 @@ class CameraSettingsPanel extends StatelessWidget {
             ]),
             if (cam != null && cam.supportsRaw)
               _row('RAW', [
-                _Pill(
+                Pill(
                   key: const Key('rawOff'),
                   label: 'JPEG',
                   selected: !state.raw,
                   onTap: state.canReconfigure ? () => _setRaw(false) : null,
                 ),
-                _Pill(
+                Pill(
                   key: const Key('rawOn'),
                   label: 'JPEG + DNG',
                   selected: state.raw,
@@ -510,7 +481,7 @@ class CameraSettingsPanel extends StatelessWidget {
             if (cam != null)
               _row('Resolution', [
                 for (final (size, hr) in resolutionChoices(cam, state.aspect))
-                  _Pill(
+                  Pill(
                     key: ValueKey('res_${size.width.toInt()}x${size.height.toInt()}'),
                     label: '${CameraFormat.megapixels(size.width, size.height)}${hr ? ' HR' : ''}',
                     selected: configured == size,

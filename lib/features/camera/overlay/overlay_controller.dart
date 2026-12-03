@@ -22,10 +22,10 @@ class OverlayTransform {
   static const maxScale = 10.0;
 
   OverlayTransform copyWith({Offset? offset, double? scale, double? rotation}) => OverlayTransform(
-        offset: offset ?? this.offset,
-        scale: (scale ?? this.scale).clamp(minScale, maxScale),
-        rotation: rotation ?? this.rotation,
-      );
+    offset: offset ?? this.offset,
+    scale: (scale ?? this.scale).clamp(minScale, maxScale),
+    rotation: rotation ?? this.rotation,
+  );
 
   /// Image size (before [scale]) when fitted inside [rect]: the overlay's base layout box.
   static Size fittedSize(Size rect, double imageAspect) {
@@ -37,7 +37,8 @@ class OverlayTransform {
   }
 
   /// Center of the overlay inside a rect of [rect] size (local coordinates).
-  Offset center(Size rect) => Offset(rect.width / 2 + offset.dx * rect.width, rect.height / 2 + offset.dy * rect.height);
+  Offset center(Size rect) =>
+      Offset(rect.width / 2 + offset.dx * rect.width, rect.height / 2 + offset.dy * rect.height);
 
   @override
   bool operator ==(Object other) =>
@@ -117,15 +118,22 @@ class OverlayController extends ChangeNotifier {
 
   /// [scale] and [rotation] are cumulative since [beginGesture] (as reported by
   /// ScaleUpdateDetails); [rectSize] is the preview rect the overlay lives in.
-  void updateGesture({required Offset focalPoint, required double scale, required double rotation, required Size rectSize}) {
+  void updateGesture({
+    required Offset focalPoint,
+    required double scale,
+    required double rotation,
+    required Size rectSize,
+  }) {
     final start = _gestureStart;
     if (start == null || !acceptsGestures || rectSize.isEmpty) return;
     final delta = focalPoint - _gestureFocalStart;
-    _set(start.copyWith(
-      offset: start.offset + Offset(delta.dx / rectSize.width, delta.dy / rectSize.height),
-      scale: start.scale * scale,
-      rotation: start.rotation + rotation,
-    ));
+    _set(
+      start.copyWith(
+        offset: start.offset + Offset(delta.dx / rectSize.width, delta.dy / rectSize.height),
+        scale: start.scale * scale,
+        rotation: start.rotation + rotation,
+      ),
+    );
   }
 
   void endGesture() => _gestureStart = null;

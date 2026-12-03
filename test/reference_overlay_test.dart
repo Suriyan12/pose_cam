@@ -166,6 +166,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(service.calls.where((c) => c == 'capture'), hasLength(1));
     expect(find.textContaining('Saved to Pictures/PoseCam'), findsOneWidget);
+    // The confirmation floats over the preview, never over the overlay controls or the shutter.
+    // Measure the visible card (the SnackBar widget's own box includes its margin).
+    final snack = tester.getRect(find.descendant(of: find.byType(SnackBar), matching: find.byType(Material)).first);
+    expect(snack.bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const Key('overlayVisibility'))).top));
+    expect(snack.bottom, lessThan(tester.getRect(find.byKey(const Key('captureButton'))).top));
     await tester.pumpAndSettle(const Duration(seconds: 3));
   });
 }

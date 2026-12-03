@@ -202,3 +202,50 @@ applied settings returned by the engine, and the saved JPEGs), not through the r
 - `flutter test`: 108/108 passed
 - Kotlin JVM unit tests: 32/32 passed (adds MediaSaverTest)
 - `flutter drive`: `storage_device_test` 5/5, `pro_controls_device_test` 12/12, `camera_engine_test`, `app_flow_test` passed (emulator-5554)
+
+---
+
+## Phase 7 — Design system and UI polish (2026-12-03, emulator)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Design system (tokens, typography, component themes) | Done | `core/theme/app_theme.dart`: colour/spacing/text tokens; button, slider, switch, dialog, menu, snackbar, list and page-transition themes. Screens no longer hard-code component styles. |
+| Adaptive launcher icon (+ themed monochrome) | Tested | APK badging lists `mipmap-anydpi-v26/ic_launcher.xml` for all densities; icon rendered and checked at 48 px; default Flutter PNGs removed. |
+| Dark splash (no white flash) | Tested | Android 12+ system splash shows the black background with the PoseCam mark (screenshot). |
+| Home redesign | Tested | Screenshot: mark, Photos and Settings actions, three-step explainer, recents, primary/secondary actions. Widget test: no overflow on a 360×640 dp phone with recents (scrolls). |
+| Settings & About | Tested | Grid, timer, RAW, starting overlay opacity, clear recents (confirmed), storage location, privacy statement, permissions read from the installed package, version, licenses. Release build shows **only "Camera (to take photos)"** and Version 1.0.0 (1) (screenshot). Preferences persist across an app restart (release, screenshot). |
+| Keep screen on while composing | Tested | `dumpsys window`: `KEEP_SCREEN_ON` set while the camera is open, not on Home. |
+| Capture feedback | Tested | Shutter press scale + blink + haptic; saved message with View floats over the preview, clear of the overlay controls and shutter (widget test + screenshot); thumbnail animates in. |
+| Overlay starts at the user's default opacity | Tested | Widget test (70% default → camera shows 70%). |
+| Faster first frame | Measured | `main()` no longer waits for preferences; release "Displayed" 4.3 s / 2.5 s after the change vs 4.8 s / 12.6 s before on the same emulator. The emulator's timing is noisy; real-device startup has not been measured. |
+
+### Problems found and fixed during Phase 7
+1. **Home overflowed on short screens** when recent references were shown (73 px); it now
+   scrolls with the actions pinned to the bottom when there is room.
+2. **Saved message covered the overlay controls** for 3 s after every shot; messages are now
+   positioned over the bottom of the preview, and dismissed when a panel opens (the panel
+   would otherwise slide under it). Both covered by regression tests that fail on the old code.
+3. **First frame waited for SharedPreferences** (a JNI-backed plugin); preferences now load in
+   the background and update the UI when ready.
+4. **Android 17 implied permission**: debug builds report `ACCESS_LOCAL_NETWORK` (implied by
+   the debug-only INTERNET permission); Settings labels it as such. Not present in release.
+5. **`getPackageInfo(PackageInfoFlags)` needs API 33** while minSdk is 29; guarded with the
+   legacy call on older versions.
+6. **Saved message failed to appear outside the app theme** (found by the on-device app-flow
+   test): the new positioned message set a margin but relied on the theme for floating
+   behaviour, so `showSnackBar` threw in a theme-less host. Floating is now set explicitly;
+   a widget test without the theme reproduces the original assertion and passes with the fix.
+
+### Not reproduced
+- Once during manual testing the overlay was found hidden at 0% opacity after a capture, while
+  the emulator's virtual scene had also moved by itself (stray input to the emulator window). A
+  repeat showed capture does not change overlay state; both values only change from explicit
+  input on their controls.
+
+### Automated test results
+- `flutter analyze`: no issues
+- `flutter test`: 120/120 passed (adds settings/About, small-screen, message placement tests)
+- Kotlin JVM unit tests: 32/32 passed
+- `flutter drive` (emulator-5554): `app_flow_test` passed (after fix 6); `camera_engine_test` 7/7,
+  `storage_device_test` 5/5 and `pro_controls_device_test` 12/12 passed on the same build before
+  the one-line snackbar fix

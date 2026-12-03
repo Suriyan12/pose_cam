@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
+import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.posecam.app.media.MediaSaver
@@ -85,6 +86,7 @@ class CameraPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
     }
 
     override fun onDetachedFromActivity() {
+        setKeepScreenOn(false)
         activityBinding?.let {
             it.removeRequestPermissionsResultListener(this)
             it.activity.application.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
@@ -115,7 +117,10 @@ class CameraPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
                     val h = call.argument<Number>("stillHeight")?.toInt()
                     val still = if (w != null && h != null) Dim(w, h) else null
                     val raw = call.argument<Boolean>("raw") == true
-                    engine.open(CameraEngine.OpenConfig(cameraId, aspect, still, raw)) { it.reply(result) }
+                    engine.open(CameraEngine.OpenConfig(cameraId, aspect, still, raw)) {
+                        if (it.isSuccess) setKeepScreenOn(true)
+                        it.reply(result)
+                    }
                 }
                 "updateSettings" -> {
                     @Suppress("UNCHECKED_CAST")
@@ -132,7 +137,10 @@ class CameraPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
                     engine.focusAt(x, y) { it.reply(result) }
                 }
                 "resetFocus" -> engine.resetFocus { it.reply(result) }
-                "close" -> engine.close(call.argument<Boolean>("keepSettings") == true) { it.reply(result) { null } }
+                "close" -> {
+                    setKeepScreenOn(false)
+                    engine.close(call.argument<Boolean>("keepSettings") == true) { it.reply(result) { null } }
+                }
                 "capture" -> engine.capture { it.reply(result) }
                 else -> result.notImplemented()
             }
@@ -152,6 +160,13 @@ class CameraPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
                 result.error(ce.code.wire, ce.message, null)
             },
         )
+    }
+
+    /** The screen stays on while the camera is open (composing a pose takes time); never otherwise. */
+    private fun setKeepScreenOn(on: Boolean) {
+        val window = activityBinding?.activity?.window ?: return
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun hasPermission(): Boolean {

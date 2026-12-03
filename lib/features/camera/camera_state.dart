@@ -92,7 +92,8 @@ class CameraState {
 
   /// Switching/aspect changes are allowed while previewing (not mid-capture).
   bool get canReconfigure =>
-      countdown == null && (status == CameraStatus.ready || status == CameraStatus.error || status == CameraStatus.closed);
+      countdown == null &&
+      (status == CameraStatus.ready || status == CameraStatus.error || status == CameraStatus.closed);
 
   bool get hasFrontAndBack =>
       cameras.any((c) => c.facing == CameraFacing.front) && cameras.any((c) => c.facing != CameraFacing.front);
@@ -112,25 +113,25 @@ class CameraState {
     Object? stillSize = _keep,
     Object? countdown = _keep,
     bool? raw,
-  }) =>
-      CameraState(
-        status: status ?? this.status,
-        cameras: cameras ?? this.cameras,
-        cameraId: identical(cameraId, _keep) ? this.cameraId : cameraId as String?,
-        aspect: aspect ?? this.aspect,
-        openInfo: identical(openInfo, _keep) ? this.openInfo : openInfo as CameraOpenInfo?,
-        error: identical(error, _keep) ? this.error : error as CameraError?,
-        pendingSaves: pendingSaves ?? this.pendingSaves,
-        lastCapture: identical(lastCapture, _keep) ? this.lastCapture : lastCapture as CaptureResult?,
-        deviceOrientation: deviceOrientation ?? this.deviceOrientation,
-        settings: settings ?? this.settings,
-        exposure: identical(exposure, _keep) ? this.exposure : exposure as LiveExposure?,
-        stillSize: identical(stillSize, _keep) ? this.stillSize : stillSize as Size?,
-        countdown: identical(countdown, _keep) ? this.countdown : countdown as int?,
-        raw: raw ?? this.raw,
-      );
+  }) => CameraState(
+    status: status ?? this.status,
+    cameras: cameras ?? this.cameras,
+    cameraId: identical(cameraId, _keep) ? this.cameraId : cameraId as String?,
+    aspect: aspect ?? this.aspect,
+    openInfo: identical(openInfo, _keep) ? this.openInfo : openInfo as CameraOpenInfo?,
+    error: identical(error, _keep) ? this.error : error as CameraError?,
+    pendingSaves: pendingSaves ?? this.pendingSaves,
+    lastCapture: identical(lastCapture, _keep) ? this.lastCapture : lastCapture as CaptureResult?,
+    deviceOrientation: deviceOrientation ?? this.deviceOrientation,
+    settings: settings ?? this.settings,
+    exposure: identical(exposure, _keep) ? this.exposure : exposure as LiveExposure?,
+    stillSize: identical(stillSize, _keep) ? this.stillSize : stillSize as Size?,
+    countdown: identical(countdown, _keep) ? this.countdown : countdown as int?,
+    raw: raw ?? this.raw,
+  );
 
   @override
-  String toString() => 'CameraState($status, camera=$cameraId, aspect=${aspect.wire}, error=${error?.code.name}, '
+  String toString() =>
+      'CameraState($status, camera=$cameraId, aspect=${aspect.wire}, error=${error?.code.name}, '
       'pendingSaves=$pendingSaves)';
 }

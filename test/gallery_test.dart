@@ -117,6 +117,30 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 4));
     });
 
+    testWidgets('opening a panel dismisses the saved message so it never covers the panel', (tester) async {
+      await pump(tester);
+      await shoot(tester);
+      expect(find.byKey(const Key('savedSnackBar')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('proToggle')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('savedSnackBar')), findsNothing);
+      expect(find.byKey(const Key('proPanel')), findsOneWidget);
+    });
+
+    testWidgets('saved message shows even without the PoseCam theme (floating set explicitly)', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: CameraScreen(service: FakeCameraService(), gallery: FakeGalleryService(), preferences: AppPreferences.memory()),
+      ));
+      await tester.pumpAndSettle();
+      await shoot(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('savedSnackBar')), findsOneWidget);
+      await tester.pumpAndSettle(const Duration(seconds: 4));
+    });
+
     testWidgets('RAW toggle hidden on a camera without RAW', (tester) async {
       await pump(tester);
       await tester.tap(find.byKey(const Key('switchCamera')));

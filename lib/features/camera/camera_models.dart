@@ -166,8 +166,10 @@ class CameraInfo {
   double get maxZoom => zoomRatioRange?[1] ?? maxDigitalZoom;
 
   /// AWB presets offered to the user, in display order, that this camera supports.
-  List<int> get whiteBalancePresets =>
-      [for (final m in AwbMode.presetOrder) if (m == AwbMode.auto || awbModes.contains(m)) m];
+  List<int> get whiteBalancePresets => [
+    for (final m in AwbMode.presetOrder)
+      if (m == AwbMode.auto || awbModes.contains(m)) m,
+  ];
 
   /// Largest JPEG output in megapixels (guaranteed-stream sizes only).
   double get maxJpegMegapixels {
@@ -193,21 +195,21 @@ class CameraOpenInfo {
   });
 
   factory CameraOpenInfo.fromMap(Map<Object?, Object?> m) => CameraOpenInfo(
-        cameraId: m['cameraId'] as String,
-        aspect: CaptureAspect.fromWire(m['aspect']),
-        textureId: (m['textureId'] as num).toInt(),
-        previewSize: Size((m['previewWidth'] as num).toDouble(), (m['previewHeight'] as num).toDouble()),
-        stillSize: Size((m['stillWidth'] as num).toDouble(), (m['stillHeight'] as num).toDouble()),
-        sensorOrientation: (m['sensorOrientation'] as num).toInt(),
-        facing: CameraFacing.fromWire(m['facing']),
-        handlesCropAndRotation: m['handlesCropAndRotation'] == true,
-        settings: m['settings'] is Map
-            ? CameraSettings.fromMap(m['settings'] as Map<Object?, Object?>)
-            : const CameraSettings(),
-        rawSize: m['rawWidth'] is num && m['rawHeight'] is num
-            ? Size((m['rawWidth'] as num).toDouble(), (m['rawHeight'] as num).toDouble())
-            : null,
-      );
+    cameraId: m['cameraId'] as String,
+    aspect: CaptureAspect.fromWire(m['aspect']),
+    textureId: (m['textureId'] as num).toInt(),
+    previewSize: Size((m['previewWidth'] as num).toDouble(), (m['previewHeight'] as num).toDouble()),
+    stillSize: Size((m['stillWidth'] as num).toDouble(), (m['stillHeight'] as num).toDouble()),
+    sensorOrientation: (m['sensorOrientation'] as num).toInt(),
+    facing: CameraFacing.fromWire(m['facing']),
+    handlesCropAndRotation: m['handlesCropAndRotation'] == true,
+    settings: m['settings'] is Map
+        ? CameraSettings.fromMap(m['settings'] as Map<Object?, Object?>)
+        : const CameraSettings(),
+    rawSize: m['rawWidth'] is num && m['rawHeight'] is num
+        ? Size((m['rawWidth'] as num).toDouble(), (m['rawHeight'] as num).toDouble())
+        : null,
+  );
 
   final String cameraId;
   final CaptureAspect aspect;
@@ -242,14 +244,14 @@ abstract final class AwbMode {
   static const presetOrder = [auto, daylight, cloudy, shade, incandescent, fluorescent];
 
   static String label(int mode) => switch (mode) {
-        auto => 'Auto',
-        incandescent => 'Incandescent',
-        fluorescent => 'Fluorescent',
-        daylight => 'Daylight',
-        cloudy => 'Cloudy',
-        shade => 'Shade',
-        _ => 'Mode $mode',
-      };
+    auto => 'Auto',
+    incandescent => 'Incandescent',
+    fluorescent => 'Fluorescent',
+    daylight => 'Daylight',
+    cloudy => 'Cloudy',
+    shade => 'Shade',
+    _ => 'Mode $mode',
+  };
 }
 
 enum FocusMode {
@@ -378,20 +380,20 @@ class CaptureResult {
   });
 
   factory CaptureResult.fromMap(Map<Object?, Object?> m) => CaptureResult(
-        uri: m['uri'] as String,
-        displayName: m['displayName'] as String,
-        width: (m['width'] as num).toInt(),
-        height: (m['height'] as num).toInt(),
-        sizeBytes: (m['sizeBytes'] as num).toInt(),
-        jpegOrientation: (m['jpegOrientation'] as num?)?.toInt() ?? 0,
-        exifOrientation: (m['exifOrientation'] as num?)?.toInt() ?? 0,
-        rawUri: m['rawUri'] as String?,
-        rawDisplayName: m['rawDisplayName'] as String?,
-        rawSizeBytes: (m['rawSizeBytes'] as num?)?.toInt(),
-        rawWidth: (m['rawWidth'] as num?)?.toInt(),
-        rawHeight: (m['rawHeight'] as num?)?.toInt(),
-        rawError: m['rawError'] as String?,
-      );
+    uri: m['uri'] as String,
+    displayName: m['displayName'] as String,
+    width: (m['width'] as num).toInt(),
+    height: (m['height'] as num).toInt(),
+    sizeBytes: (m['sizeBytes'] as num).toInt(),
+    jpegOrientation: (m['jpegOrientation'] as num?)?.toInt() ?? 0,
+    exifOrientation: (m['exifOrientation'] as num?)?.toInt() ?? 0,
+    rawUri: m['rawUri'] as String?,
+    rawDisplayName: m['rawDisplayName'] as String?,
+    rawSizeBytes: (m['rawSizeBytes'] as num?)?.toInt(),
+    rawWidth: (m['rawWidth'] as num?)?.toInt(),
+    rawHeight: (m['rawHeight'] as num?)?.toInt(),
+    rawError: m['rawError'] as String?,
+  );
 
   final String uri;
   final String displayName;
@@ -419,24 +421,26 @@ sealed class CameraEvent {
   const CameraEvent();
 
   static CameraEvent? fromMap(Map<Object?, Object?> m) => switch (m['event']) {
-        'state' => CameraStateEvent(
-            m['state'] as String,
-            m['info'] is Map ? CameraOpenInfo.fromMap(m['info'] as Map<Object?, Object?>) : null,
-          ),
-        'error' => CameraErrorEvent(m['code'] as String? ?? 'unknown', m['message'] as String?),
-        'orientation' => CameraOrientationEvent((m['degrees'] as num).toInt()),
-        'captureStarted' => const CaptureStartedEvent(),
-        'captureCompleted' => CaptureCompletedEvent(CaptureResult.fromMap(m)),
-        'exposure' => ExposureEvent(LiveExposure(
-            iso: (m['iso'] as num?)?.toInt(),
-            exposureNs: (m['exposureNs'] as num?)?.toInt(),
-            focusDistance: (m['focusDistance'] as num?)?.toDouble(),
-            afState: (m['afState'] as num?)?.toInt(),
-            aeState: (m['aeState'] as num?)?.toInt(),
-          )),
-        'warning' => CameraWarningEvent(m['code'] as String? ?? 'warning', m['message'] as String? ?? ''),
-        _ => null,
-      };
+    'state' => CameraStateEvent(
+      m['state'] as String,
+      m['info'] is Map ? CameraOpenInfo.fromMap(m['info'] as Map<Object?, Object?>) : null,
+    ),
+    'error' => CameraErrorEvent(m['code'] as String? ?? 'unknown', m['message'] as String?),
+    'orientation' => CameraOrientationEvent((m['degrees'] as num).toInt()),
+    'captureStarted' => const CaptureStartedEvent(),
+    'captureCompleted' => CaptureCompletedEvent(CaptureResult.fromMap(m)),
+    'exposure' => ExposureEvent(
+      LiveExposure(
+        iso: (m['iso'] as num?)?.toInt(),
+        exposureNs: (m['exposureNs'] as num?)?.toInt(),
+        focusDistance: (m['focusDistance'] as num?)?.toDouble(),
+        afState: (m['afState'] as num?)?.toInt(),
+        aeState: (m['aeState'] as num?)?.toInt(),
+      ),
+    ),
+    'warning' => CameraWarningEvent(m['code'] as String? ?? 'warning', m['message'] as String? ?? ''),
+    _ => null,
+  };
 }
 
 class CameraStateEvent extends CameraEvent {

@@ -59,7 +59,11 @@ class _GalleryScreenState extends State<GalleryScreen> {
         content: Text('${item.displayName} will be permanently deleted from your device. This cannot be undone.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(key: const Key('confirmDeletePhoto'), onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+          TextButton(
+            key: const Key('confirmDeletePhoto'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
@@ -76,21 +80,26 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Widget build(BuildContext context) {
     final items = _items;
     return Scaffold(
-      appBar: AppBar(title: const Text('PoseCam photos'), actions: [
-        IconButton(
-          key: const Key('openGalleryApp'),
-          tooltip: 'Open in Gallery app',
-          icon: const Icon(Icons.open_in_new),
-          onPressed: _openGalleryApp,
-        ),
-      ]),
+      appBar: AppBar(
+        title: const Text('PoseCam photos'),
+        actions: [
+          IconButton(
+            key: const Key('openGalleryApp'),
+            tooltip: 'Open in Gallery app',
+            icon: const Icon(Icons.open_in_new),
+            onPressed: _openGalleryApp,
+          ),
+        ],
+      ),
       body: switch ((items, _error)) {
         (_, final String error) => Center(child: Text(error)),
         (null, _) => const Center(child: CircularProgressIndicator()),
         (final List<GalleryItem> list, _) when list.isEmpty => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 const Text(
                   'No photos taken with this installation of PoseCam yet.\n\n'
                   'Photos are saved to Pictures/PoseCam. Photos from before a reinstall are still there, '
@@ -101,21 +110,28 @@ class _GalleryScreenState extends State<GalleryScreen> {
                 ),
                 const SizedBox(height: 20),
                 OutlinedButton(onPressed: _openGalleryApp, child: const Text('Open Gallery app')),
-              ]),
+              ],
             ),
           ),
+        ),
         (final List<GalleryItem> list, _) => GridView.builder(
-            key: const Key('galleryGrid'),
-            padding: const EdgeInsets.all(2),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2),
-            itemCount: list.length,
-            itemBuilder: (context, i) {
-              final item = list[i];
-              return GestureDetector(
-                key: ValueKey('gallery_${item.displayName}'),
-                onTap: () => _open(item),
-                onLongPress: () => _delete(item),
-                child: Stack(fit: StackFit.expand, children: [
+          key: const Key('galleryGrid'),
+          padding: const EdgeInsets.all(2),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            mainAxisSpacing: 2,
+            crossAxisSpacing: 2,
+          ),
+          itemCount: list.length,
+          itemBuilder: (context, i) {
+            final item = list[i];
+            return GestureDetector(
+              key: ValueKey('gallery_${item.displayName}'),
+              onTap: () => _open(item),
+              onLongPress: () => _delete(item),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
                   MediaThumbnail(service: _service, uri: item.uri),
                   if (item.isRaw)
                     const Positioned(
@@ -129,10 +145,11 @@ class _GalleryScreenState extends State<GalleryScreen> {
                         ),
                       ),
                     ),
-                ]),
-              );
-            },
-          ),
+                ],
+              ),
+            );
+          },
+        ),
       },
     );
   }
@@ -167,18 +184,18 @@ class _MediaThumbnailState extends State<MediaThumbnail> {
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
-        future: _bytes,
-        builder: (context, snap) {
-          final data = snap.data;
-          if (data == null) {
-            return ColoredBox(
-              color: PoseCamColors.surface,
-              child: snap.connectionState == ConnectionState.done
-                  ? const Icon(Icons.image_outlined, color: PoseCamColors.secondary)
-                  : const SizedBox.shrink(),
-            );
-          }
-          return Image.memory(data, fit: BoxFit.cover, gaplessPlayback: true);
-        },
-      );
+    future: _bytes,
+    builder: (context, snap) {
+      final data = snap.data;
+      if (data == null) {
+        return ColoredBox(
+          color: PoseCamColors.surface,
+          child: snap.connectionState == ConnectionState.done
+              ? const Icon(Icons.image_outlined, color: PoseCamColors.secondary)
+              : const SizedBox.shrink(),
+        );
+      }
+      return Image.memory(data, fit: BoxFit.cover, gaplessPlayback: true);
+    },
+  );
 }

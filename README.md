@@ -4,14 +4,14 @@ Offline Android camera for recreating reference photos: a transparent reference 
 is overlaid on a native Camera2 preview; captures come from the Camera2 still pipeline
 and never include the overlay.
 
-**Status:** Phase 4 complete: native Camera2 engine (camera discovery, live preview,
+**Status:** Phase 7 complete: native Camera2 engine (camera discovery, live preview,
 camera switching, full-resolution still capture, MediaStore saving, lifecycle handling),
 the camera screen, and the reference overlay (system photo picker, preview, recents,
 opacity, drag, pinch, rotate, reset, lock, hide, full-screen view), and professional
 controls shown only where the camera supports them (zoom, tap/long-press focus and AE/AF lock,
 exposure compensation, ISO, shutter, manual focus, white balance incl. Kelvin on Android 16,
 flash/torch, timer, grids, capture resolution), optional RAW (DNG) capture, and an in-app
-view of PoseCam's photos. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+view of PoseCam's photos, plus Settings & About and the final dark design system. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
 [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Requirements
