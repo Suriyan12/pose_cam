@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/preferences.dart';
 import '../../../core/theme/app_theme.dart';
@@ -12,46 +15,166 @@ const _chipText = TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpa
 
 // ------------------------------------------------------------------ zoom
 
-/// Zoom presets within the camera's real zoom range (e.g. 0.6×, 1×, 2×, 5×) and the current value.
-class ZoomBar extends StatelessWidget {
+/// Continuous zoom across the camera's real zoom range: a slider on a logarithmic scale
+/// (so 0.6×→1× gets as much room as 3×→5×), values in 0.1× steps (1.5×, 2.5×…), a light
+/// snap and haptic tick at the lens marks, and tappable mark labels to jump straight to one.
+class ZoomBar extends StatefulWidget {
   const ZoomBar({super.key, required this.state, required this.controller});
 
   final CameraState state;
   final CameraController controller;
 
+  /// Marks shown under the slider: the widest zoom (if below 1×), 1×, then 2×, 3×, 5×, 10×
+  /// where the camera reaches them.
+  static List<double> marks(CameraInfo cam) => <double>{
+        if (cam.minZoom < 0.95) cam.minZoom,
+        1,
+        for (final z in [2.0, 3.0, 5.0, 10.0])
+          if (z <= cam.maxZoom + 1e-3) z,
+      }.toList()
+        ..sort();
+
+  /// Snap distance on the 0..1 slider scale.
+  static const snapDistance = 0.025;
+
+  /// Maps a slider position (0..1) to a zoom ratio: log scale, snapped to a nearby mark,
+  /// otherwise rounded to 0.1× (the range ends are kept exactly).
+  static double zoomFor(double t, double min, double max, List<double> marks) {
+    double toT(double z) => (math.log(z) - math.log(min)) / (math.log(max) - math.log(min));
+    final raw = math.exp(math.log(min) + t.clamp(0.0, 1.0) * (math.log(max) - math.log(min)));
+    for (final m in marks) {
+      if ((toT(m) - t).abs() <= snapDistance) return m;
+    }
+    if (t <= 0) return min;
+    if (t >= 1) return max;
+    return ((raw * 10).round() / 10).clamp(min, max);
+  }
+
+  static double positionFor(double zoom, double min, double max) =>
+      ((math.log(zoom.clamp(min, max)) - math.log(min)) / (math.log(max) - math.log(min))).clamp(0.0, 1.0);
+
+  @override
+  State<ZoomBar> createState() => _ZoomBarState();
+}
+
+class _ZoomBarState extends State<ZoomBar> {
+  /// Value shown while the finger is on the slider (the camera may lag a frame behind).
+  double? _dragZoom;
+  double? _lastSnap;
+
+  static const _inset = 14.0;
+
   @override
   Widget build(BuildContext context) {
+    final state = widget.state;
     final cam = state.selectedCamera;
     if (cam == null || !cam.supportsZoom) return const SizedBox(height: 40);
-    final current = state.settings.zoomRatio;
-    final presets = <double>{
-      if (cam.minZoom < 0.95) cam.minZoom,
-      1,
-      for (final z in [2.0, 3.0, 5.0, 10.0])
-        if (z <= cam.maxZoom + 1e-3) z,
-    }.toList()..sort();
-    final nearPreset = presets.any((p) => (p - current).abs() < 0.05);
-    return SizedBox(
-      height: 40,
+    final min = cam.minZoom, max = cam.maxZoom;
+    final marks = ZoomBar.marks(cam);
+    final current = _dragZoom ?? state.settings.zoomRatio;
+    final enabled = state.status == CameraStatus.ready;
+
+    // Accessibility step: the next 0.1× value (or the range end) in each direction.
+    double step(int dir) {
+      final next = ((current * 10).round() + dir) / 10;
+      return next.clamp(min, max).toDouble();
+    }
+
+    void apply(double z) {
+      final snapped = marks.contains(z) ? z : null;
+      if (snapped != null && snapped != _lastSnap) HapticFeedback.selectionClick();
+      _lastSnap = snapped;
+      setState(() => _dragZoom = z);
+      widget.controller.setZoom(z);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          for (final z in presets)
-            Pill(
-              key: ValueKey('zoom_$z'),
-              label: (z - current).abs() < 0.05 ? CameraFormat.zoom(current) : CameraFormat.zoom(z),
-              selected: (z - current).abs() < 0.05,
-              onTap: state.status == CameraStatus.ready ? () => controller.setZoom(z) : null,
+          SizedBox(
+            width: 48,
+            child: Text(
+              CameraFormat.zoom(current),
+              key: const Key('zoomValue'),
+              textAlign: TextAlign.center,
+              style: _chipText.copyWith(fontSize: 14, color: PoseCamColors.accent),
             ),
-          if (!nearPreset)
-            Padding(
-              padding: const EdgeInsets.only(left: 6),
-              child: Text(
-                CameraFormat.zoom(current),
-                key: const Key('zoomValue'),
-                style: _chipText.copyWith(color: PoseCamColors.accent),
-              ),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final track = box.maxWidth - 2 * _inset;
+                return SizedBox(
+                  height: 52,
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: 32,
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            padding: const EdgeInsets.symmetric(horizontal: _inset),
+                            trackHeight: 3,
+                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+                          ),
+                          // Material's Slider semantics trip a framework assertion when a route
+                          // covers the camera, so the slider's own semantics are replaced by an
+                          // equivalent adjustable node (TalkBack: "Zoom 2.5×", swipe to step).
+                          child: Semantics(
+                            slider: true,
+                            label: 'Zoom',
+                            value: CameraFormat.zoom(current),
+                            increasedValue: CameraFormat.zoom(step(1)),
+                            decreasedValue: CameraFormat.zoom(step(-1)),
+                            onIncrease: enabled ? () => widget.controller.setZoom(step(1)) : null,
+                            onDecrease: enabled ? () => widget.controller.setZoom(step(-1)) : null,
+                            child: ExcludeSemantics(
+                              child: Slider(
+                                key: const Key('zoomSlider'),
+                                value: ZoomBar.positionFor(current, min, max),
+                                onChanged: enabled ? (t) => apply(ZoomBar.zoomFor(t, min, max, marks)) : null,
+                                onChangeEnd: (_) => setState(() {
+                                  _dragZoom = null;
+                                  _lastSnap = null;
+                                }),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      for (final m in marks)
+                        Positioned(
+                          // Centred under its mark, but kept inside the row (labels outside
+                          // their parent break hit-testing and semantics geometry).
+                          left: (_inset + track * ZoomBar.positionFor(m, min, max) - 22).clamp(0.0, box.maxWidth - 44),
+                          top: 28,
+                          width: 44,
+                          height: 24,
+                          child: InkWell(
+                            key: ValueKey('zoom_$m'),
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: enabled ? () => widget.controller.setZoom(m) : null,
+                            child: Center(
+                              child: Text(
+                                CameraFormat.zoom(m),
+                                style: _chipText.copyWith(
+                                  fontSize: 11,
+                                  color: (m - current).abs() < 0.05 ? PoseCamColors.primary : PoseCamColors.secondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
             ),
+          ),
         ],
       ),
     );

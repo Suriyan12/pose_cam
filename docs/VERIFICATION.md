@@ -331,3 +331,27 @@ All three are covered by widget tests that fail on the previous code.
 - No real release keystore was created. It must be the owner's own key with their own
   passwords; see README "Release signing".
 - Not uploaded to Google Play; no Play pre-launch report.
+
+---
+
+## Phase 10 — Zoom slider (2026-12-13)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Continuous zoom slider across the camera's range | Tested (widget) | Dragging from 1× to 2.5× sets zoom 2.5× and shows "2.5×" (widget test). |
+| 0.1× steps, log scale, snap to lens marks | Tested (unit) | 1.5×, 2.5×, 4.2×, 7.7× all reachable exactly; a position next to 2× snaps to 2×; 0.6→1× and 3→5× take equal track length; range ends kept exactly. |
+| Mark labels jump to that zoom | Tested (widget) | Existing preset test: tapping the 2× mark sets zoom 2.0. |
+| Pinch keeps the slider in sync | Tested (widget) | After a pinch, slider position and value label match the camera's zoom. |
+| TalkBack | Tested (widget) | Adjustable node "Zoom", value "1×", increase/decrease to 1.1×/0.9×; increase action sets 1.1×. |
+| On a real phone (feel, snap haptic, lens switching while dragging) | **Not tested** | The user skipped the phone check for this phase. |
+
+### Problem found and fixed
+- Material `Slider` semantics trip a framework assertion
+  (`identical(childRenderObject, parentRenderObject)`) when another route covers the camera
+  screen (found by the existing route-cover widget test). The slider's own semantics are
+  excluded and replaced by an equivalent adjustable `Semantics` node; covered by the TalkBack test.
+
+### Automated test results
+- `flutter analyze`: no issues
+- `flutter test`: 127/127 passed
+- Release APK (arm64, signed with the owner's key) builds: 17.2 MB

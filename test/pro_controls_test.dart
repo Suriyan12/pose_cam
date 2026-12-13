@@ -1,12 +1,15 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:posecam/core/navigation.dart';
 import 'package:posecam/core/preferences.dart';
 import 'package:posecam/core/theme/app_theme.dart';
 import 'package:posecam/features/camera/camera_models.dart';
+import 'package:posecam/core/utils/camera_format.dart';
 import 'package:posecam/features/camera/camera_screen.dart';
+import 'package:posecam/features/camera/widgets/camera_controls.dart';
 import 'package:posecam/features/reference/reference_service.dart';
 
 import 'fakes/fake_camera_service.dart';
@@ -178,6 +181,74 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('zoom_2.0')));
     await tester.pumpAndSettle();
     expect(service.settings.zoomRatio, 2.0);
+  });
+
+  test('zoom slider maps positions on a log scale, in 0.1x steps, snapping to lens marks', () {
+    const min = 0.6, max = 10.0;
+    final marks = [0.6, 1.0, 2.0, 3.0, 5.0, 10.0];
+    expect(ZoomBar.zoomFor(0, min, max, marks), min);
+    expect(ZoomBar.zoomFor(1, min, max, marks), max);
+    // Every 0.1x value between marks is reachable, e.g. 1.5x and 2.5x.
+    for (final z in [1.5, 2.5, 4.2, 7.7]) {
+      expect(ZoomBar.zoomFor(ZoomBar.positionFor(z, min, max), min, max, marks), closeTo(z, 1e-9));
+    }
+    // Just next to a mark snaps onto it.
+    final near2 = ZoomBar.positionFor(2.0, min, max) + ZoomBar.snapDistance * 0.8;
+    expect(ZoomBar.zoomFor(near2, min, max, marks), 2.0);
+    // Log scale: 0.6->1x takes the same share of the track as 3->5x.
+    final low = ZoomBar.positionFor(1.0, min, max) - ZoomBar.positionFor(0.6, min, max);
+    final high = ZoomBar.positionFor(5.0, min, max) - ZoomBar.positionFor(3.0, min, max);
+    expect(low, closeTo(high, 1e-9));
+  });
+
+  testWidgets('dragging the zoom slider sets in-between zoom values like 2.5x', (tester) async {
+    final (service, _) = await pump(tester);
+    final slider = find.byKey(const Key('zoomSlider'));
+    final box = tester.getRect(slider);
+    // The track spans the slider minus its 14 px inset on each side.
+    Offset at(double z) => Offset(
+          box.left + 14 + (box.width - 28) * ZoomBar.positionFor(z, 0.6, 10.0),
+          box.center.dy,
+        );
+    final g = await tester.startGesture(at(1.0));
+    await g.moveTo(at(2.5));
+    await tester.pump();
+    expect(find.text('2.5×'), findsWidgets);
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(service.settings.zoomRatio, closeTo(2.5, 0.051));
+  });
+
+  testWidgets('zoom slider is an adjustable control for TalkBack', (tester) async {
+    final handle = tester.ensureSemantics();
+    final (service, _) = await pump(tester);
+    final node = find.bySemanticsLabel('Zoom');
+    expect(tester.getSemantics(node), matchesSemantics(
+      label: 'Zoom', value: '1×', increasedValue: '1.1×', decreasedValue: '0.9×',
+      isSlider: true, hasIncreaseAction: true, hasDecreaseAction: true,
+    ));
+    tester.semantics.performAction(find.semantics.byLabel('Zoom'), SemanticsAction.increase);
+    await tester.pumpAndSettle();
+    expect(service.settings.zoomRatio, closeTo(1.1, 1e-9));
+    handle.dispose();
+  });
+
+  testWidgets('pinch zoom moves the slider and its value', (tester) async {
+    final (service, _) = await pump(tester);
+    final c = previewRect(tester).center;
+    final a = await tester.startGesture(c - const Offset(40, 0), pointer: 1);
+    final b = await tester.startGesture(c + const Offset(40, 0), pointer: 2);
+    for (var i = 1; i <= 8; i++) {
+      await a.moveTo(c - Offset(40.0 + i * 10, 0));
+      await b.moveTo(c + Offset(40.0 + i * 10, 0));
+      await tester.pump();
+    }
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+    final slider = tester.widget<Slider>(find.byKey(const Key('zoomSlider')));
+    expect(slider.value, closeTo(ZoomBar.positionFor(service.settings.zoomRatio, 0.6, 10.0), 1e-6));
+    expect(tester.widget<Text>(find.byKey(const Key('zoomValue'))).data, CameraFormat.zoom(service.settings.zoomRatio));
   });
 
   testWidgets('flash cycles through supported modes; hidden on a camera without flash', (tester) async {

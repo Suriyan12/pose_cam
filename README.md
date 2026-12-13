@@ -17,7 +17,7 @@ Android emulator).
   with focus lock and AE precapture before each shot. JPEG at quality 100. Optional RAW (DNG)
   alongside the JPEG.
 - **Professional controls, shown only when the camera supports them:**
-  - zoom with lens presets, plus pinch to zoom;
+  - zoom slider in 0.1× steps (e.g. 1.5×, 2.5×) with snap-to-lens marks, plus pinch to zoom;
   - tap to focus/meter, long-press for AE/AF lock;
   - exposure compensation;
   - manual ISO and shutter (ISO or shutter priority on Android 16 where supported);
