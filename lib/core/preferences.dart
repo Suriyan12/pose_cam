@@ -45,6 +45,28 @@ class AppPreferences extends ChangeNotifier {
   GridType _grid = GridType.none;
   int _timerSeconds = 0;
   bool _raw = false;
+  bool _poseMatch = true;
+  bool _poseSkeleton = true;
+
+  /// Live pose match (score and skeleton) when a reference is loaded.
+  bool get poseMatch => _poseMatch;
+
+  set poseMatch(bool value) {
+    if (value == _poseMatch) return;
+    _poseMatch = value;
+    _prefs?.setBool('poseMatch', value);
+    notifyListeners();
+  }
+
+  /// Draw the live and reference skeletons over the preview.
+  bool get poseSkeleton => _poseSkeleton;
+
+  set poseSkeleton(bool value) {
+    if (value == _poseSkeleton) return;
+    _poseSkeleton = value;
+    _prefs?.setBool('poseSkeleton', value);
+    notifyListeners();
+  }
   double _defaultOpacity = defaultOverlayOpacity;
 
   /// Overlay opacity a new reference starts with (0..1).
@@ -77,6 +99,8 @@ class AppPreferences extends ChangeNotifier {
     final t = _prefs?.getInt('timerSeconds') ?? 0;
     _timerSeconds = timerChoices.contains(t) ? t : 0;
     _raw = _prefs?.getBool('raw') ?? false;
+    _poseMatch = _prefs?.getBool('poseMatch') ?? true;
+    _poseSkeleton = _prefs?.getBool('poseSkeleton') ?? true;
     _defaultOpacity = (_prefs?.getDouble('defaultOpacity') ?? defaultOverlayOpacity).clamp(0.0, 1.0);
   }
 

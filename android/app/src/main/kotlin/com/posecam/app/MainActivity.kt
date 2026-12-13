@@ -5,6 +5,7 @@ import android.os.Build
 import com.posecam.app.camera.CameraPlugin
 import com.posecam.app.media.GalleryPlugin
 import com.posecam.app.media.ReferencePlugin
+import com.posecam.app.pose.PosePlugin
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -15,6 +16,7 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(CameraPlugin())
         flutterEngine.plugins.add(ReferencePlugin())
         flutterEngine.plugins.add(GalleryPlugin())
+        flutterEngine.plugins.add(PosePlugin())
 
         // App/version info for the About screen (read locally, never sent anywhere).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "posecam/app").setMethodCallHandler { call, result ->

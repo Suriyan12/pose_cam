@@ -31,6 +31,8 @@ data class CameraCapabilities(
     val jpegHighResolutionSizes: List<Dim>,
     val previewSizes: List<Dim>,
     val rawSizes: List<Dim>,
+    /** YUV_420_888 sizes (for the small pose-analysis stream). */
+    val yuvSizes: List<Dim> = emptyList(),
     val supportsRaw: Boolean,
     val supportsManualSensor: Boolean,
     val supportsManualPostProcessing: Boolean,
@@ -171,6 +173,7 @@ data class CameraCapabilities(
                 jpegSizes = map?.getOutputSizes(ImageFormat.JPEG).toDims(),
                 jpegHighResolutionSizes = map?.getHighResolutionOutputSizes(ImageFormat.JPEG).toDims(),
                 previewSizes = map?.getOutputSizes(SurfaceTexture::class.java).toDims(),
+                yuvSizes = map?.getOutputSizes(ImageFormat.YUV_420_888).toDims(),
                 rawSizes = if (supportsRaw) map.getOutputSizes(ImageFormat.RAW_SENSOR).toDims() else emptyList(),
                 supportsRaw = supportsRaw,
                 supportsManualSensor = manualSensor,

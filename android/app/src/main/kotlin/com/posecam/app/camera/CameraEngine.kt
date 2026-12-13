@@ -36,6 +36,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
+import com.posecam.app.pose.LivePoseAnalyzer
+import com.posecam.app.pose.PoseMath
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
@@ -64,6 +66,8 @@ class CameraEngine(
         val stillSize: Dim? = null,
         /** Also capture RAW_SENSOR and save a DNG next to each JPEG (if the camera supports it). */
         val raw: Boolean = false,
+        /** Add a small YUV stream for live pose detection (pose match). */
+        val poseAnalysis: Boolean = false,
     )
 
     private data class SessionPlan(
@@ -75,6 +79,8 @@ class CameraEngine(
         val characteristics: CameraCharacteristics,
         /** Largest RAW_SENSOR size when RAW capture is enabled and supported. */
         val rawSize: Dim? = null,
+        /** Size of the pose-analysis YUV stream, when pose match is on. */
+        val analysisSize: Dim? = null,
     )
 
     private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -99,6 +105,13 @@ class CameraEngine(
     private var session: CameraCaptureSession? = null
     private var jpegReader: ImageReader? = null
     private var rawReader: ImageReader? = null
+    private var analysisReader: ImageReader? = null
+    // Main thread: results that arrive after Flutter turned detection off are dropped here, in
+    // the same thread that handles setPoseDetection, so none can follow the "off" reply.
+    private var poseDetectionWanted = false
+    private val poseAnalyzer = LivePoseAnalyzer { landmarks ->
+        mainHandler.post { if (poseDetectionWanted) emit(mapOf("event" to "pose", "landmarks" to landmarks)) }
+    }
     private var plan: SessionPlan? = null
     private var previewBuilder: CaptureRequest.Builder? = null
     private var pendingOpen: ((Result<Map<String, Any?>>) -> Unit)? = null
@@ -210,7 +223,14 @@ class CameraEngine(
         reopenIfWanted()
     }
 
+    /** Live pose detection on/off (only has an effect while the session has an analysis stream). */
+    fun setPoseDetection(enabled: Boolean) {
+        poseDetectionWanted = enabled
+        poseAnalyzer.enabled = enabled
+    }
+
     fun dispose() {
+        poseAnalyzer.dispose()
         desiredConfig = null
         orientation.disable()
         runOnCameraThreadAndWait { closeInternal("engine disposed") }
@@ -262,7 +282,8 @@ class CameraEngine(
         val raw = if (config.raw && caps.supportsRaw) caps.rawSizes.maxByOrNull { it.area } else null
         val producer = ensureSurfaceProducer()
         producer.setSize(preview.width, preview.height)
-        return SessionPlan(config, caps, preview, still, producer.surface, characteristics, raw)
+        val analysis = if (config.poseAnalysis) PoseMath.selectAnalysisSize(caps.yuvSizes, preview) else null
+        return SessionPlan(config, caps, preview, still, producer.surface, characteristics, raw, analysis)
     }
 
     private fun ensureSurfaceProducer(): TextureRegistry.SurfaceProducer {
@@ -339,6 +360,17 @@ class CameraEngine(
     }
 
     private fun createSession(gen: Int, camera: CameraDevice, sessionPlan: SessionPlan) {
+        analysisReader?.close()
+        analysisReader = null
+        poseAnalyzer.newSession()
+        val analysis = sessionPlan.analysisSize?.let { size ->
+            // Frames are copied and released right away by the analyzer, so 2 buffers suffice.
+            ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2).also {
+                val rotation = sessionPlan.caps.sensorOrientation
+                it.setOnImageAvailableListener({ r -> poseAnalyzer.onImageAvailable(r, rotation) }, poseAnalyzer.handler)
+            }
+        }
+        analysisReader = analysis
         val reader = ImageReader.newInstance(sessionPlan.stillSize.width, sessionPlan.stillSize.height, ImageFormat.JPEG, 2)
         reader.setOnImageAvailableListener({ onJpegAvailable(gen, it) }, cameraHandler)
         jpegReader = reader
@@ -354,6 +386,7 @@ class CameraEngine(
             OutputConfiguration(sessionPlan.surface),
             OutputConfiguration(reader.surface),
             raw?.let { OutputConfiguration(it.surface) },
+            analysis?.let { OutputConfiguration(it.surface) },
         )
         val sessionConfig = SessionConfiguration(
             SessionConfiguration.SESSION_REGULAR, outputs, cameraExecutor,
@@ -383,6 +416,20 @@ class CameraEngine(
                 override fun onConfigureFailed(s: CameraCaptureSession) {
                     if (gen != generation) return
                     val caps = sessionPlan.caps
+                    if (sessionPlan.analysisSize != null) {
+                        // Pose match is the optional extra: drop it before touching capture settings.
+                        Log.w(TAG, "Session with analysis ${sessionPlan.analysisSize} rejected; retrying without pose match")
+                        sendEvent(mapOf(
+                            "event" to "warning", "code" to "poseUnavailable",
+                            "message" to "Pose match isn't available with these camera settings on this phone.",
+                        ))
+                        jpegReader?.close(); jpegReader = null
+                        rawReader?.close(); rawReader = null
+                        val retry = sessionPlan.copy(analysisSize = null)
+                        plan = retry
+                        createSession(gen, camera, retry)
+                        return
+                    }
                     if (sessionPlan.rawSize != null) {
                         Log.w(TAG, "Session with RAW ${sessionPlan.rawSize} rejected; retrying JPEG only")
                         sendEvent(mapOf(
@@ -425,7 +472,10 @@ class CameraEngine(
     }
 
     private fun startPreview(camera: CameraDevice, s: CameraCaptureSession, sessionPlan: SessionPlan) {
-        val builder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(sessionPlan.surface) }
+        val builder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+            addTarget(sessionPlan.surface)
+            analysisReader?.let { addTarget(it.surface) }
+        }
         CaptureRequestFactory.apply(builder, settings, sessionPlan.caps, derived, sessionPlan.previewSize)
         previewBuilder = builder
         s.setRepeatingRequest(builder.build(), previewCallback, cameraHandler)
@@ -544,6 +594,9 @@ class CameraEngine(
         jpegReader = null
         rawReader?.close()
         rawReader = null
+        analysisReader?.close()
+        analysisReader = null
+        poseAnalyzer.newSession()
         previewBuilder = null
         plan = null
         if (hadSomething) {
@@ -941,6 +994,7 @@ class CameraEngine(
         "settings" to appliedSettings(),
         "rawWidth" to sessionPlan.rawSize?.width,
         "rawHeight" to sessionPlan.rawSize?.height,
+        "poseAnalysis" to (sessionPlan.analysisSize != null),
     )
 
     private fun emitState(info: Map<String, Any?>? = null) {

@@ -15,8 +15,12 @@ import 'camera_state.dart';
 /// camera when the camera screen is covered by another route ([suspend]/[resume]) and when it
 /// is disposed.
 class CameraController extends ChangeNotifier {
-  CameraController(this._service, {CaptureAspect aspect = CaptureAspect.ratio4x3, bool raw = false})
-    : _state = CameraState(aspect: aspect, raw: raw);
+  CameraController(
+    this._service, {
+    CaptureAspect aspect = CaptureAspect.ratio4x3,
+    bool raw = false,
+    bool poseAnalysis = false,
+  }) : _state = CameraState(aspect: aspect, raw: raw, poseAnalysis: poseAnalysis);
 
   final CameraService _service;
   CameraState _state;
@@ -140,6 +144,13 @@ class CameraController extends ChangeNotifier {
     if (_state.cameraId != null) await _open();
   }
 
+  /// Adds/removes the pose-analysis stream (reconfigures the session).
+  Future<void> setPoseAnalysis(bool enabled) async {
+    if (enabled == _state.poseAnalysis || _state.status == CameraStatus.capturing) return;
+    _update(_state.copyWith(poseAnalysis: enabled));
+    if (_state.cameraId != null) await _open();
+  }
+
   // ------------------------------------------------------------------ pro controls
 
   Future<void> setZoom(double ratio) => updateSettings({'zoomRatio': ratio});
@@ -247,7 +258,13 @@ class CameraController extends ChangeNotifier {
     final request = ++_openRequest;
     _update(_state.copyWith(status: CameraStatus.opening, error: null));
     try {
-      final info = await _service.open(cameraId, aspect: _state.aspect, stillSize: _state.stillSize, raw: _state.raw);
+      final info = await _service.open(
+        cameraId,
+        aspect: _state.aspect,
+        stillSize: _state.stillSize,
+        raw: _state.raw,
+        poseAnalysis: _state.poseAnalysis,
+      );
       if (request != _openRequest || _disposed) return;
       _update(_state.copyWith(status: CameraStatus.ready, openInfo: info, settings: info.settings, exposure: null));
     } on CameraError catch (e) {
@@ -354,6 +371,8 @@ class CameraController extends ChangeNotifier {
         _update(_state.copyWith(exposure: exposure));
       case CameraWarningEvent(:final message):
         _notice(message);
+      case PoseEvent():
+        break; // handled by PoseController
       case CaptureStartedEvent():
       case CaptureCompletedEvent():
         break;

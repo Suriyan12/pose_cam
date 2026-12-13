@@ -103,6 +103,8 @@ void main() {
   testWidgets('licenses page opens', (tester) async {
     await pumpSettings(tester);
     await tester.scrollUntilVisible(find.byKey(const Key('licenses')), 200);
+    await tester.ensureVisible(find.byKey(const Key('licenses')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('licenses')));
     // The license list loads asynchronously (spinner), so don't wait for it to settle.
     await tester.pump();

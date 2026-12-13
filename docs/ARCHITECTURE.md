@@ -1,7 +1,8 @@
 # PoseCam — Technical Plan & Architecture
 
-Status: Phase 9 complete, release-ready (native Camera2 engine, camera screen, reference overlay,
-professional controls, gallery/storage, RAW/DNG, design system and polish). This document is the living architecture
+Status: Phase 11 complete (native Camera2 engine, camera screen, reference overlay,
+professional controls, gallery/storage, RAW/DNG, design system and polish, zoom slider, live pose
+match). This document is the living architecture
 reference; sections are updated as each phase lands. Test evidence: docs/VERIFICATION.md.
 
 ---
@@ -497,3 +498,30 @@ inserts of the app's own files and the system photo picker (which grants access 
 selected image) need none on API 29+.
 No `INTERNET`: Flutter's *debug and profile* manifests add it for hot reload /
 DevTools only; it is not in the release APK.
+
+---
+
+## Pose match (Phase 11)
+
+- **Detection:** ML Kit pose detection (base model, bundled in the APK, runs on the device; no
+  download, no network). Reference: `PosePlugin` (`posecam/pose`, single-image mode) on the
+  stored upright reference copy, cached per path. Live: `LivePoseAnalyzer` on a small
+  YUV_420_888 stream (same aspect as the preview, long edge at most 640) added to the session
+  only when pose match is on and a reference is loaded. Frames are copied to NV21 and released
+  at once; one detection at a time, at most ~15/s; rotation = sensor orientation, so landmarks
+  are in the upright, unmirrored preview space (the same space the overlay is drawn in).
+- **Session fallback:** if the camera rejects the extra stream, the session is retried without
+  it first (warning `poseUnavailable`), before the RAW and resolution fallbacks.
+- **On/off:** `setPoseDetection` runs detection only while Flutter has a reference pose; results
+  arriving after "off" are dropped on the main thread.
+- **Matching (Dart, `PoseMatcher`):** the reference pose is placed with the overlay's transform
+  (fit, scale, rotation, offset). Score = 60% limb directions (12 bones, linear to 0 at 90°) +
+  40% placement of 13 body points (linear to 0 at 0.8 torso lengths). Limbs the reference shows
+  but the camera can't see count as 0. Hints: closer / step back / left / right / up / down.
+  The score and live landmarks are smoothed.
+- **Display:** badge and skeleton are Flutter layers over the preview, independent of overlay
+  opacity/visibility, and never part of the capture pipeline.
+- **Release build notes:** ML Kit's usage-logging libraries declare INTERNET and
+  ACCESS_NETWORK_STATE; `src/release/AndroidManifest.xml` removes them. `proguard-rules.pro`
+  keeps ML Kit's reflectively loaded classes and WorkManager's Room database (both broke under
+  R8 and were found on the emulator and phone).

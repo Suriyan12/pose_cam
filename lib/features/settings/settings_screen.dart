@@ -118,6 +118,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onChanged: (v) => prefs.raw = v,
             ),
             const _Section('Reference overlay'),
+            SwitchListTile(
+              key: const Key('settingsPoseMatch'),
+              title: const Text('Pose match'),
+              subtitle: const Text(
+                'Shows how closely the person in view matches the pose in the reference, even at 0% '
+                'opacity. Runs on this phone only; nothing is uploaded or saved in your photos.',
+                style: PoseCamText.caption,
+              ),
+              value: prefs.poseMatch,
+              onChanged: (v) => prefs.poseMatch = v,
+            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: PoseCamSpace.m),
               child: Row(
@@ -204,6 +215,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // Android 17 grants this implicitly to apps holding INTERNET (debug builds only here).
           'android.permission.ACCESS_LOCAL_NETWORK' =>
             'Local network (implied by Internet on Android 17+; developer builds only)',
+          'android.permission.ACCESS_NETWORK_STATE' => 'Network state (developer builds only)',
+          // Declared by WorkManager, which Google's on-device pose library uses for background
+          // housekeeping. Granted at install without a prompt; they give no access to your data.
+          'android.permission.WAKE_LOCK' => 'Keep device awake (pose library background tasks)',
+          'android.permission.RECEIVE_BOOT_COMPLETED' => 'Run at startup (pose library background tasks)',
+          'android.permission.FOREGROUND_SERVICE' => 'Foreground service (pose library background tasks)',
           _ => p.replaceFirst('android.permission.', ''),
         },
     ];

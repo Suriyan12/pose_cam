@@ -355,3 +355,39 @@ All three are covered by widget tests that fail on the previous code.
 - `flutter analyze`: no issues
 - `flutter test`: 127/127 passed
 - Release APK (arm64, signed with the owner's key) builds: 17.2 MB
+
+---
+
+## Phase 11 — Pose match (2026-12-13)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Reference pose detected on the device | Tested (S23 FE, release) | Log: `Reference pose: found (736x981)`. Emulator: an image without a person returns no pose (device test). |
+| Live pose from the camera | Tested (S23 FE, release; emulator) | Phone log: first result with 33 landmarks; 75 ms per detection once warm. Emulator device test: results on both cameras (12.0/s and 5.8/s), well-formed landmarks, none after detection is turned off. |
+| Match %, hints, 0% opacity and hidden reference | Tested (widget); confirmed by the user on the phone ("Works now") | Widget tests: 100% when the person stands on the overlay, lower score + "Move left in the frame" when shifted, moving the overlay changes the target, opacity 0 and hidden keep the score, no-person states. |
+| Score maths | Tested (unit) | Identical pose = 100, raised arm lowers that limb, 90° limb = 0 shape, shift/scale hints, hidden limbs count against, overlay transform (letterbox, offset, scale, rotation). |
+| Never in the photo | Tested (S23 FE) | 4080×3060 photo taken with pose match running and inspected: no skeleton, badge or overlay. |
+| Full-size capture with the analysis stream | Tested (S23 FE, emulator) | 4080×3060 on the phone; the device test captures full-size on every emulator camera, and RAW + pose opens and captures. |
+| Turn off / skeleton toggle | Tested (widget) | Off: no analysis stream, badge or detection; turning on reopens with pose. Skeleton toggle hides it and is remembered. |
+| Offline | Checked | Release APK permissions (aapt2): CAMERA, WAKE_LOCK, RECEIVE_BOOT_COMPLETED, FOREGROUND_SERVICE, app-private receiver permission. No INTERNET or ACCESS_NETWORK_STATE. |
+| Device test suite on the S23 FE | **Not run** | `pose_device_test.dart` ran on the emulator only. |
+| Pose match on other phones, or with RAW on the phone | **Not tested** | |
+
+### Problems found and fixed
+- **Release build crashed on start (emulator):** R8 removed WorkManager's Room database
+  (`WorkDatabase_Impl`, pulled in by ML Kit). Fixed with a keep rule in `proguard-rules.pro`.
+- **Reference detection failed in release only (phone):** a NullPointerException inside ML
+  Kit's initialisation, because R8 renamed classes ML Kit loads by name. Fixed with keep rules
+  for ML Kit and its component registrars. Debug builds (used by all automated tests) aren't
+  shrunk, so only the phone test with the release build caught it.
+- **Late results after "off" (emulator):** a result in flight could still reach Flutter after
+  detection was turned off; it is now dropped on the main thread.
+- **Slow first detection:** the model takes 1.5–3.7 s to load on the emulator (1.2 s on the
+  phone); the device test now waits for warm-up.
+
+### Automated test results
+- `flutter analyze`: no issues
+- `flutter test`: 145/145 passed
+- Kotlin unit tests: 37/37 passed (5 new in `PoseMathTest`)
+- `pose_device_test.dart` on the emulator: 3/3 passed
+- APK size: arm64 34.4 MB (was 17.2 MB)

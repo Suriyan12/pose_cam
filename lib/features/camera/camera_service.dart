@@ -43,11 +43,13 @@ class CameraService {
     CaptureAspect aspect = CaptureAspect.ratio4x3,
     Size? stillSize,
     bool raw = false,
+    bool poseAnalysis = false,
   }) async {
     final m = await _invoke<Map<Object?, Object?>>('open', {
       'cameraId': cameraId,
       'aspect': aspect.wire,
       'raw': raw,
+      'poseAnalysis': poseAnalysis,
       if (stillSize != null) 'stillWidth': stillSize.width.toInt(),
       if (stillSize != null) 'stillHeight': stillSize.height.toInt(),
     });
@@ -69,6 +71,9 @@ class CameraService {
   /// Releases the camera. [keepSettings] keeps the user's settings for the next open of the same
   /// camera (used while another screen briefly covers the camera).
   Future<void> close({bool keepSettings = false}) => _invoke<void>('close', {'keepSettings': keepSettings});
+
+  /// Starts/stops live pose detection (only works while the session has pose analysis).
+  Future<void> setPoseDetection(bool enabled) => _invoke<void>('setPoseDetection', {'enabled': enabled});
 
   Future<CaptureResult> capture() async {
     final m = await _invoke<Map<Object?, Object?>>('capture');

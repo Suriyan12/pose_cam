@@ -41,6 +41,7 @@ No other physical devices have been tested.
 | Flash (auto/on) and torch | `FLASH_INFO_AVAILABLE` | ✅ back camera (modes tested; firing not watched by hand) | ❌ |
 | RAW (DNG) | `RAW` capability | ✅ 4080×3060 DNG | ✅ |
 | Self-timer, grids, aspect ratios | None (app features) | ✅ | ✅ |
+| Pose match (live score + skeleton) | A small YUV stream next to preview + JPEG | ✅ back and front; ~75 ms per detection once warm (release) | ✅ ~6–12 results/s |
 
 ## Galaxy S23 FE: hardware vs. what apps can use
 

@@ -4,8 +4,7 @@ Offline Android camera for recreating reference photos: a transparent reference 
 is overlaid on a native Camera2 preview; captures come from the Camera2 still pipeline
 and never include the overlay.
 
-**Status:** Phase 9 complete (release-ready; tested on a Samsung Galaxy S23 FE and the
-Android emulator).
+**Status:** Phase 11 complete (tested on a Samsung Galaxy S23 FE and the Android emulator).
 
 ## Features
 
@@ -13,6 +12,11 @@ Android emulator).
   permission). Adjust opacity, drag, pinch to scale, rotate, reset, lock, hide, or view it
   full screen. Recent references are kept on the device. The overlay is drawn only on
   screen and is never part of a saved photo.
+- **Pose match:** PoseCam finds the pose of the person in the reference and of the person in
+  front of the camera, and shows a live "87% match" score with hints such as "Step back". It
+  works at any overlay opacity, including 0% or hidden. An optional skeleton shows each limb in
+  green, yellow or red. Detection runs on the phone (bundled model, no network), and the score
+  and skeleton are never saved in photos. It can be turned off in Settings.
 - **Native Camera2 capture:** real still pipeline at each camera's largest supported size,
   with focus lock and AE precapture before each shot. JPEG at quality 100. Optional RAW (DNG)
   alongside the JPEG.
@@ -61,13 +65,13 @@ Outputs:
 
 | File | Size* | For |
 |---|---|---|
-| `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` | 17.2 MB | Almost all phones from 2017 on |
-| `build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk` | 14.7 MB | Older 32-bit phones |
-| `build/app/outputs/flutter-apk/app-x86_64-release.apk` | 18.6 MB | Emulators / x86 devices |
-| `build/app/outputs/bundle/release/app-release.aab` | 46.9 MB | Upload to Google Play (Play delivers ~17 MB per device) |
+| `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` | 34.4 MB | Almost all phones from 2017 on |
+| `build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk` | 28.0 MB | Older 32-bit phones |
+| `build/app/outputs/flutter-apk/app-x86_64-release.apk` | 36.4 MB | Emulators / x86 devices |
+| `build/app/outputs/bundle/release/app-release.aab` | not re-measured | Upload to Google Play |
 
-\*Measured for 1.0.0. A plain `flutter build apk --release` builds one 48 MB "fat" APK
-containing all three CPU types. Release builds are shrunk with R8. The mapping file for
+\*Measured after Phase 11. About 17 MB of each APK is the on-device pose model and its native
+library. A plain `flutter build apk --release` builds one "fat" APK containing all three CPU types. Release builds are shrunk with R8. The mapping file for
 de-obfuscating crash traces is at `build/app/outputs/mapping/release/mapping.txt`; keep it
 with each release.
 
@@ -142,6 +146,7 @@ flutter drive --driver=test_driver/integration_test.dart --target=integration_te
 flutter drive --driver=test_driver/integration_test.dart --target=integration_test/app_flow_test.dart -d <device-id>
 flutter drive --driver=test_driver/integration_test.dart --target=integration_test/pro_controls_device_test.dart -d <device-id>
 flutter drive --driver=test_driver/integration_test.dart --target=integration_test/storage_device_test.dart -d <device-id>
+flutter drive --driver=test_driver/integration_test.dart --target=integration_test/pose_device_test.dart -d <device-id>
 ```
 
 ## Build notes
@@ -156,6 +161,11 @@ flutter drive --driver=test_driver/integration_test.dart --target=integration_te
 
 - **Runtime:** `CAMERA` only. No storage, location or microphone permission, and no
   `INTERNET` in release builds.
+- **Added by the pose library:** `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE`,
+  declared by WorkManager, which Google's ML Kit uses for background housekeeping. They are
+  granted at install without a prompt and give no access to user data. ML Kit's `INTERNET` and
+  `ACCESS_NETWORK_STATE` are removed from release builds (`android/app/src/release/AndroidManifest.xml`),
+  so nothing can be sent.
 - **Manifest:** release APKs also declare
   `com.posecam.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. AndroidX adds this automatically:
   it's a signature-level permission private to the app, users never see it, and it grants

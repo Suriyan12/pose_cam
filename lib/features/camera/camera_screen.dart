@@ -10,6 +10,9 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/camera_format.dart';
 import '../gallery/gallery_screen.dart';
 import '../gallery/gallery_service.dart';
+import '../pose/pose_controller.dart';
+import '../pose/pose_service.dart';
+import '../pose/pose_widgets.dart';
 import '../reference/reference_service.dart';
 import 'camera_controller.dart';
 import 'camera_models.dart';
@@ -26,7 +29,7 @@ import 'widgets/preview_overlays.dart';
 enum _Panel { none, pro, settings }
 
 class CameraScreen extends StatefulWidget {
-  const CameraScreen({super.key, this.service, this.reference, this.preferences, this.gallery});
+  const CameraScreen({super.key, this.service, this.reference, this.preferences, this.gallery, this.poseService});
 
   /// Injected in tests; defaults to the real platform-channel service.
   final CameraService? service;
@@ -40,12 +43,30 @@ class CameraScreen extends StatefulWidget {
   /// Injected in tests; opens saved photos in the system viewer.
   final GalleryService? gallery;
 
+  /// Injected in tests; detects the pose in the reference image.
+  final PoseService? poseService;
+
   @override
   State<CameraScreen> createState() => _CameraScreenState();
 }
 
 class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBindingObserver {
-  late final CameraController _controller = CameraController(widget.service ?? CameraService(), raw: _prefs.raw);
+  late final CameraService _service = widget.service ?? CameraService();
+  late final CameraController _controller = CameraController(
+    _service,
+    raw: _prefs.raw,
+    poseAnalysis: _wantsPoseAnalysis,
+  );
+  late final PoseController? _pose = widget.reference == null
+      ? null
+      : PoseController(
+          camera: _service,
+          overlay: _overlay,
+          reference: widget.reference!,
+          poseService: widget.poseService ?? const PoseService(),
+          enabled: _prefs.poseMatch,
+          showSkeleton: _prefs.poseSkeleton,
+        );
   late final AppPreferences _prefs = widget.preferences ?? (AppPreferences()..init());
   late final OverlayController _overlay = OverlayController(opacity: _prefs.defaultOpacity);
   late final GalleryService _gallery = widget.gallery ?? GalleryService();
@@ -65,6 +86,7 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
     WidgetsBinding.instance.addObserver(this);
     _notices = _controller.notices.listen(_showMessage);
     _prefs.addListener(_onPreferences);
+    _controller.addListener(_onCameraState);
     _controller.initialize();
   }
 
@@ -81,6 +103,8 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
     WidgetsBinding.instance.removeObserver(this);
     _notices?.cancel();
     _prefs.removeListener(_onPreferences);
+    _controller.removeListener(_onCameraState);
+    _pose?.dispose();
     _controller.dispose();
     _overlay.dispose();
     super.dispose();
@@ -135,6 +159,22 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
   /// arriving after startup).
   void _onPreferences() {
     if (_controller.state.raw != _prefs.raw) _controller.setRaw(_prefs.raw);
+    if (_controller.state.poseAnalysis != _wantsPoseAnalysis) _controller.setPoseAnalysis(_wantsPoseAnalysis);
+    _pose?.enabled = _prefs.poseMatch;
+    _pose?.showSkeleton = _prefs.poseSkeleton;
+  }
+
+  bool get _wantsPoseAnalysis => widget.reference != null && _prefs.poseMatch;
+
+  /// Pose match follows the camera session (analysis stream present or not, preview aspect).
+  void _onCameraState() {
+    final pose = _pose;
+    if (pose == null) return;
+    final s = _controller.state;
+    final info = s.openInfo;
+    final live = info != null && (s.status == CameraStatus.ready || s.status == CameraStatus.capturing);
+    if (info != null) pose.previewAspect = PreviewTransform.of(info).aspectRatio;
+    pose.onCameraSession(live ? info : null);
   }
 
   void _showMessage(String message) {
@@ -217,7 +257,11 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
                 if (widget.reference != null)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: OverlayControls(controller: _overlay),
+                    child: OverlayControls(
+                      controller: _overlay,
+                      skeletonOn: _pose != null && _prefs.poseMatch ? _prefs.poseSkeleton : null,
+                      onToggleSkeleton: () => _prefs.poseSkeleton = !_prefs.poseSkeleton,
+                    ),
                   ),
                 AnimatedSize(
                   duration: const Duration(milliseconds: 180),
@@ -274,6 +318,7 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
                   if (previewing) CameraPreview(info: s.openInfo!),
                   CompositionGrid(type: _prefs.grid),
                   if (reference != null) ReferenceOverlay(reference: reference, controller: _overlay),
+                  if (_pose != null) PoseSkeletonOverlay(controller: _pose),
                   if (previewing && settings.focusMode == FocusMode.point && settings.focusPoint != null)
                     FocusIndicator(point: settings.focusPoint!, exposure: s.exposure, locked: settings.aeAfLock),
                   IgnorePointer(
@@ -296,6 +341,13 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
                     ),
                   if (previewing && (_panel == _Panel.pro || settings.manualExposure))
                     Positioned(left: 8, bottom: 8, child: _ExposureReadout(state: s)),
+                  if (_pose != null && previewing)
+                    Positioned(
+                      top: 8,
+                      left: 0,
+                      right: 0,
+                      child: IgnorePointer(child: Center(child: PoseMatchBadge(controller: _pose))),
+                    ),
                   if (s.countdown != null) CountdownOverlay(seconds: s.countdown!),
                 ],
               ),

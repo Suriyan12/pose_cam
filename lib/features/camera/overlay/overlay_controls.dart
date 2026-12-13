@@ -7,9 +7,13 @@ enum _ResetAction { position, scale, rotation, all }
 
 /// Compact control row for the reference overlay.
 class OverlayControls extends StatelessWidget {
-  const OverlayControls({super.key, required this.controller});
+  const OverlayControls({super.key, required this.controller, this.skeletonOn, this.onToggleSkeleton});
 
   final OverlayController controller;
+
+  /// Pose skeleton toggle; shown only when pose match is on.
+  final bool? skeletonOn;
+  final VoidCallback? onToggleSkeleton;
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +58,13 @@ class OverlayControls extends StatelessWidget {
                   style: const TextStyle(color: PoseCamColors.secondary, fontSize: 12),
                 ),
               ),
+              if (skeletonOn != null)
+                IconButton(
+                  key: const Key('poseSkeletonToggle'),
+                  tooltip: skeletonOn! ? 'Hide pose skeleton' : 'Show pose skeleton',
+                  icon: Icon(Icons.accessibility_new, color: skeletonOn! ? PoseCamColors.accent : null),
+                  onPressed: onToggleSkeleton,
+                ),
               IconButton(
                 key: const Key('overlayLock'),
                 tooltip: c.locked ? 'Unlock reference' : 'Lock reference',

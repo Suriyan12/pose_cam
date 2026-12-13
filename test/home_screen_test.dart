@@ -50,7 +50,8 @@ void main() {
     final screen = tester.widget<CameraScreen>(find.byType(CameraScreen));
     expect(screen.reference, refA);
     expect(find.byKey(const Key('referenceOverlayImage')), findsOneWidget);
-    expect(camera.calls, contains('open:0:4:3'));
+    // A reference is loaded and pose match is on by default: the session gets pose analysis.
+    expect(camera.calls, contains('open:0:4:3:pose'));
   });
 
   testWidgets('cancelling the picker stays on home', (tester) async {

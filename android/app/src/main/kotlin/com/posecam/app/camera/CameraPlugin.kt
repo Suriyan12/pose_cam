@@ -117,7 +117,8 @@ class CameraPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
                     val h = call.argument<Number>("stillHeight")?.toInt()
                     val still = if (w != null && h != null) Dim(w, h) else null
                     val raw = call.argument<Boolean>("raw") == true
-                    engine.open(CameraEngine.OpenConfig(cameraId, aspect, still, raw)) {
+                    val pose = call.argument<Boolean>("poseAnalysis") == true
+                    engine.open(CameraEngine.OpenConfig(cameraId, aspect, still, raw, pose)) {
                         if (it.isSuccess) setKeepScreenOn(true)
                         it.reply(result)
                     }
@@ -142,6 +143,10 @@ class CameraPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandl
                     engine.close(call.argument<Boolean>("keepSettings") == true) { it.reply(result) { null } }
                 }
                 "capture" -> engine.capture { it.reply(result) }
+                "setPoseDetection" -> {
+                    engine.setPoseDetection(call.argument<Boolean>("enabled") == true)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         } catch (e: CameraException) {

@@ -74,6 +74,8 @@ android {
 
     buildTypes {
         release {
+            // Added to Flutter's default R8 rules (see the file for why).
+            proguardFiles("proguard-rules.pro")
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
@@ -98,6 +100,8 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.13.0")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    // On-device pose detection; the model is bundled in the APK (no download, works offline).
+    implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
 
     testImplementation("junit:junit:4.13.2")
 }

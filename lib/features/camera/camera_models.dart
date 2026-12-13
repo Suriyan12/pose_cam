@@ -192,6 +192,7 @@ class CameraOpenInfo {
     required this.handlesCropAndRotation,
     this.settings = const CameraSettings(),
     this.rawSize,
+    this.poseAnalysis = false,
   });
 
   factory CameraOpenInfo.fromMap(Map<Object?, Object?> m) => CameraOpenInfo(
@@ -209,6 +210,7 @@ class CameraOpenInfo {
     rawSize: m['rawWidth'] is num && m['rawHeight'] is num
         ? Size((m['rawWidth'] as num).toDouble(), (m['rawHeight'] as num).toDouble())
         : null,
+    poseAnalysis: m['poseAnalysis'] == true,
   );
 
   final String cameraId;
@@ -231,6 +233,9 @@ class CameraOpenInfo {
 
   /// RAW_SENSOR stream size when RAW capture is active in this session, else null.
   final Size? rawSize;
+
+  /// The session includes the small stream used for live pose detection (pose match).
+  final bool poseAnalysis;
 }
 
 /// Camera2 CONTROL_AWB_MODE values used by PoseCam.
@@ -438,6 +443,7 @@ sealed class CameraEvent {
         aeState: (m['aeState'] as num?)?.toInt(),
       ),
     ),
+    'pose' => PoseEvent(m['landmarks'] as List<Object?>?),
     'warning' => CameraWarningEvent(m['code'] as String? ?? 'warning', m['message'] as String? ?? ''),
     _ => null,
   };
@@ -474,6 +480,13 @@ class CaptureCompletedEvent extends CameraEvent {
 class ExposureEvent extends CameraEvent {
   const ExposureEvent(this.exposure);
   final LiveExposure exposure;
+}
+
+/// Live pose landmarks from the analysis stream: packed [x, y, likelihood] triples in the
+/// upright preview frame, or null when no person is in view.
+class PoseEvent extends CameraEvent {
+  const PoseEvent(this.landmarks);
+  final List<Object?>? landmarks;
 }
 
 class CameraWarningEvent extends CameraEvent {

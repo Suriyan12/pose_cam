@@ -43,6 +43,10 @@ class FakeCameraService implements CameraService {
   /// RAW stream configured in the current session.
   bool rawActive = false;
 
+  /// Whether the last open asked for pose analysis, and the last setPoseDetection value.
+  bool poseAnalysisActive = false;
+  bool poseDetection = false;
+
   /// When set, DNG saving "fails" with this code (JPEG still saved).
   String? rawError;
   bool? keptSettingsOnClose;
@@ -83,9 +87,11 @@ class FakeCameraService implements CameraService {
     CaptureAspect aspect = CaptureAspect.ratio4x3,
     Size? stillSize,
     bool raw = false,
+    bool poseAnalysis = false,
   }) async {
     calls.add('open:$cameraId:${aspect.wire}${stillSize == null ? '' : ':${stillSize.width.toInt()}x${stillSize.height.toInt()}'}'
-        '${raw ? ':raw' : ''}');
+        '${raw ? ':raw' : ''}${poseAnalysis ? ':pose' : ''}');
+    poseAnalysisActive = poseAnalysis;
     final supportsRaw = cameras.any((c) => c.id == cameraId && c.supportsRaw);
     rawActive = raw && supportsRaw;
     if (openCameraId != null && openCameraId != cameraId) settings = const CameraSettings();
@@ -101,9 +107,14 @@ class FakeCameraService implements CameraService {
       throw error;
     }
     openCameraId = cameraId;
-    final info = openInfo(cameraId, aspect, settings: settings, stillSize: stillSize, raw: rawActive);
+    final info = openInfo(cameraId, aspect, settings: settings, stillSize: stillSize, raw: rawActive, poseAnalysis: poseAnalysis);
     emit(CameraStateEvent('previewing', info));
     return info;
+  }
+
+  @override
+  Future<void> setPoseDetection(bool enabled) async {
+    poseDetection = enabled;
   }
 
   @override
@@ -197,13 +208,14 @@ class FakeCameraService implements CameraService {
   }
 
   static CameraOpenInfo openInfo(String cameraId, CaptureAspect aspect,
-          {CameraSettings settings = const CameraSettings(), Size? stillSize, bool raw = false}) =>
+          {CameraSettings settings = const CameraSettings(), Size? stillSize, bool raw = false, bool poseAnalysis = false}) =>
       CameraOpenInfo(
         cameraId: cameraId,
         aspect: aspect,
         textureId: 1,
         settings: settings,
         rawSize: raw ? const Size(4080, 3060) : null,
+        poseAnalysis: poseAnalysis,
         previewSize: aspect == CaptureAspect.ratio16x9 ? const Size(1920, 1080) : const Size(1440, 1080),
         stillSize: stillSize ?? (aspect == CaptureAspect.ratio16x9 ? const Size(4080, 2296) : const Size(4080, 3060)),
         sensorOrientation: cameraId == '1' ? 270 : 90,

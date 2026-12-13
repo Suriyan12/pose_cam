@@ -46,6 +46,7 @@ class CameraState {
     this.stillSize,
     this.countdown,
     this.raw = false,
+    this.poseAnalysis = false,
   });
 
   final CameraStatus status;
@@ -81,6 +82,9 @@ class CameraState {
   /// RAW (DNG) capture requested by the user. Active only if [CameraOpenInfo.rawSize] is set.
   final bool raw;
 
+  /// Ask the engine for the pose-analysis stream (pose match on and a reference loaded).
+  final bool poseAnalysis;
+
   CameraInfo? get selectedCamera {
     for (final c in cameras) {
       if (c.id == cameraId) return c;
@@ -113,6 +117,7 @@ class CameraState {
     Object? stillSize = _keep,
     Object? countdown = _keep,
     bool? raw,
+    bool? poseAnalysis,
   }) => CameraState(
     status: status ?? this.status,
     cameras: cameras ?? this.cameras,
@@ -128,6 +133,7 @@ class CameraState {
     stillSize: identical(stillSize, _keep) ? this.stillSize : stillSize as Size?,
     countdown: identical(countdown, _keep) ? this.countdown : countdown as int?,
     raw: raw ?? this.raw,
+    poseAnalysis: poseAnalysis ?? this.poseAnalysis,
   );
 
   @override
