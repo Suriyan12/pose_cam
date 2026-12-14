@@ -43,3 +43,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Real AdMob IDs for store builds (see ads.example.json)
+/ads.json

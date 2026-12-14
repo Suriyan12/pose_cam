@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/preferences.dart';
 import '../../core/theme/app_theme.dart';
@@ -8,6 +9,14 @@ import '../monetization/monetization.dart';
 import '../reference/reference_service.dart';
 import 'app_info.dart';
 
+/// Public pages the app links to.
+abstract final class AppLinks {
+  /// Hosted with GitHub Pages from docs/privacy-policy.md.
+  static final privacyPolicy = Uri.parse('https://suriyan12.github.io/pose_cam/privacy-policy.html');
+}
+
+Future<void> _openExternal(Uri url) => launchUrl(url, mode: LaunchMode.externalApplication);
+
 /// Defaults for the camera, storage information, privacy statement and About.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -15,11 +24,15 @@ class SettingsScreen extends StatefulWidget {
     required this.preferences,
     this.referenceService,
     this.appInfo = const AppInfoService(),
+    this.openUrl,
   });
 
   final AppPreferences preferences;
   final ReferenceService? referenceService;
   final AppInfoService appInfo;
+
+  /// Opens a web page (tests replace it); defaults to the browser.
+  final Future<void> Function(Uri url)? openUrl;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -236,6 +249,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     : 'Version ${_info!.versionName} (${_info!.versionCode})',
                 style: PoseCamText.caption,
               ),
+            ),
+            ListTile(
+              key: const Key('privacyPolicy'),
+              leading: const Icon(Icons.policy_outlined),
+              title: const Text('Privacy policy'),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () => (widget.openUrl ?? _openExternal)(AppLinks.privacyPolicy),
             ),
             ListTile(
               key: const Key('licenses'),

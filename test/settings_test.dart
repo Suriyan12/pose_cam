@@ -204,4 +204,24 @@ void main() {
   test('app info service tolerates a missing channel', () async {
     expect(await const AppInfoService(MethodChannel('nope')).load(), isNull);
   });
+
+  testWidgets('privacy policy opens the hosted page', (tester) async {
+    final opened = <Uri>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PoseCamTheme.dark(),
+        home: SettingsScreen(
+          preferences: AppPreferences.memory(),
+          referenceService: FakeReferenceService(),
+          openUrl: (u) async => opened.add(u),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const Key('privacyPolicy')), 200);
+    await tester.ensureVisible(find.byKey(const Key('privacyPolicy')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('privacyPolicy')));
+    expect(opened, [AppLinks.privacyPolicy]);
+  });
 }

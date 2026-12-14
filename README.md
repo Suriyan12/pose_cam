@@ -4,7 +4,8 @@ Android camera for recreating reference photos: a transparent reference image
 is overlaid on a native Camera2 preview; captures come from the Camera2 still pipeline
 and never include the overlay.
 
-**Status:** Phase 13 complete (PoseCam Pro subscription through Google Play Billing; needs the
+**Status:** Phase 14 complete (store listing, privacy policy, publishing checklist in
+[docs/store/PUBLISHING.md](docs/store/PUBLISHING.md)). Phase 13 (PoseCam Pro subscription through Google Play Billing; needs the
 product set up in Play Console). Phase 12: ads and free/Pro split, with Google's test ads. Phase 11 (tested on a Samsung Galaxy S23 FE and the Android emulator).
 
 ## Features
@@ -167,16 +168,13 @@ flutter drive --driver=test_driver/integration_test.dart --target=integration_te
 
 ## Ads (AdMob)
 
-- Builds use Google's **sample** AdMob IDs (test ads, no revenue) until real ones are passed:
-  ```
-  flutter build apk --release --split-per-abi -Pposecam.admobAppId=ca-app-pub-XXXX~YYYY \
-    --dart-define=POSECAM_AD_BANNER=ca-app-pub-XXXX/1 \
-    --dart-define=POSECAM_AD_INTERSTITIAL=ca-app-pub-XXXX/2 \
-    --dart-define=POSECAM_AD_REWARDED=ca-app-pub-XXXX/3
-  ```
-  The app ID can also come from the `POSECAM_ADMOB_APP_ID` environment variable; Gradle warns
-  when a release build still uses the sample app ID. Debug builds always use the sample unit IDs
-  (clicking your own live ads can get the AdMob account suspended).
+- Builds use Google's **sample** AdMob IDs (test ads, no revenue) unless real ones are given.
+  For store builds, copy `ads.example.json` to `ads.json` (git-ignored), fill in the app ID and
+  the three ad unit IDs from the AdMob console, and run `tool\build_release.ps1`, which builds the
+  app bundle and APKs with `--dart-define-from-file=ads.json` and fails if the release key or any
+  real ad ID is missing. Gradle reads the app ID from the same file (or `-Pposecam.admobAppId`,
+  or `POSECAM_ADMOB_APP_ID`). Debug builds always use the sample unit IDs (clicking your own live
+  ads can get the AdMob account suspended).
 - Consent: Google's UMP consent form is shown at start where the law requires it (EEA, UK,
   Switzerland); Settings shows "Ad privacy choices" there. The form's messages are configured in
   the AdMob console (Privacy & messaging).

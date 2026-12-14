@@ -440,3 +440,19 @@ are passed at build time (README, "Ads").
 - `flutter analyze`: no issues
 - `flutter test`: 171/171 passed (12 new in `billing_test.dart`)
 - Release APK sizes: arm64 39.2 MB, armeabi-v7a 33.2 MB, x86_64 41.6 MB
+
+## Phase 14 — Publishing preparation (2026-12-14)
+
+| Item | Status | Evidence |
+|---|---|---|
+| App bundle for Play | Built | `app-release.aab` 85.6 MB (upload size; Play serves per-device splits, about 25–39 MB). Signed with the release key; contains the R8 mapping (`proguard.map`) and native symbol tables for readable crash reports. targetSdk 36, minSdk 29, version 1.0.0 (1). |
+| Real AdMob IDs from `ads.json` | Checked | `POSECAM_REQUIRE_REAL_ADS=true` without IDs fails and names each missing ID; with non-sample IDs passed through `--dart-define-from-file`, the bundle builds (throwaway IDs, bundle deleted). `ads.json` is git-ignored. |
+| Privacy policy | Written | `docs/privacy-policy.md`, for GitHub Pages; Settings > Privacy policy opens it (widget test). Placeholders for developer name and support email must be filled in. Page not live until Pages is turned on. |
+| Store listing, Data safety, content rating answers | Written | `docs/store/listing.md`, `docs/store/play-console-answers.md`. Text lengths checked against Play's limits (name 30/30, short description 79/80). |
+| Store graphics | Made | 512 px icon (from the launcher vector), 1024×500 feature graphic, four 1080×2160 screenshots from the emulator (debug build with Simulate Pro, so no test ads). |
+| `tool/build_release.ps1` | **Not run** | Needs `ads.json` with real IDs. Its two build commands were run separately. |
+| Upload to Play Console | **Not done** | Needs the developer account (checklist in `docs/store/PUBLISHING.md`). |
+
+### Automated test results
+- `flutter analyze`: no issues
+- `flutter test`: 172/172 passed

@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -41,14 +42,49 @@ if (hasReleaseKeystore) {
     if (!store.exists()) throw GradleException("PoseCam release keystore not found: $store")
 }
 
-// AdMob app ID. Google's sample ID shows test ads only; set the real one for store builds with
-// -Pposecam.admobAppId=ca-app-pub-...~... or the POSECAM_ADMOB_APP_ID environment variable.
+// AdMob IDs. Google's sample IDs show test ads only. For store builds put the real IDs in
+// ads.json at the project root (git-ignored; copy ads.example.json) and build with
+// `--dart-define-from-file=ads.json` (tool/build_release.ps1 does both). The app ID can also
+// come from -Pposecam.admobAppId or the POSECAM_ADMOB_APP_ID environment variable.
+//
+// -Pposecam.requireRealAds=true (or POSECAM_REQUIRE_REAL_ADS=true) makes sample or missing IDs
+// a build error, for the app ID here and for the three ad unit IDs passed to Dart.
+val admobSampleIds = setOf(
+    "ca-app-pub-3940256099942544~3347511713",
+    "ca-app-pub-3940256099942544/9214589741",
+    "ca-app-pub-3940256099942544/1033173712",
+    "ca-app-pub-3940256099942544/5224354917",
+)
 val admobSampleAppId = "ca-app-pub-3940256099942544~3347511713"
+@Suppress("UNCHECKED_CAST")
+val adsFile: Map<String, Any?> = rootProject.file("../ads.json").let { f ->
+    if (f.exists()) groovy.json.JsonSlurper().parse(f) as Map<String, Any?> else emptyMap()
+}
 val admobAppId: String = (project.findProperty("posecam.admobAppId") as String?)
-    ?: System.getenv("POSECAM_ADMOB_APP_ID")
+    ?: System.getenv("POSECAM_ADMOB_APP_ID")?.takeIf { it.isNotBlank() }
+    ?: (adsFile["POSECAM_ADMOB_APP_ID"] as String?)?.takeIf { it.isNotBlank() }
     ?: admobSampleAppId
-if (admobAppId == admobSampleAppId && gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
-    logger.warn("PoseCam: release build uses AdMob's SAMPLE app ID (test ads only). Set posecam.admobAppId before publishing.")
+val requireRealAds = (findProperty("posecam.requireRealAds") as String?)?.toBoolean() == true ||
+    System.getenv("POSECAM_REQUIRE_REAL_ADS")?.toBoolean() == true
+val isReleaseTask = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+if (isReleaseTask) {
+    // Flutter passes --dart-define values to Gradle as base64 "KEY=value" entries.
+    val dartDefines = ((findProperty("dart-defines") as String?) ?: "").split(",").filter { it.isNotBlank() }
+        .associate { String(Base64.getDecoder().decode(it)).split("=", limit = 2).let { kv -> kv[0] to kv.getOrElse(1) { "" } } }
+    val problems = buildList {
+        if (admobAppId in admobSampleIds) add("AdMob app ID is the sample ID")
+        for (key in listOf("POSECAM_AD_BANNER", "POSECAM_AD_INTERSTITIAL", "POSECAM_AD_REWARDED")) {
+            val v = dartDefines[key]
+            if (v.isNullOrBlank()) add("$key not passed (--dart-define-from-file=ads.json)")
+            else if (v in admobSampleIds) add("$key is a sample ID")
+            else if (!v.startsWith("ca-app-pub-")) add("$key doesn't look like an AdMob ad unit ID")
+        }
+    }
+    if (problems.isNotEmpty()) {
+        val message = "PoseCam ads: ${problems.joinToString("; ")}. This build shows test ads only."
+        if (requireRealAds) throw GradleException(message)
+        logger.warn(message)
+    }
 }
 
 android {
@@ -87,6 +123,9 @@ android {
         release {
             // Added to Flutter's default R8 rules (see the file for why).
             proguardFiles("proguard-rules.pro")
+            // Native symbol tables in the app bundle, so Play Console can show readable native
+            // crash reports.
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
