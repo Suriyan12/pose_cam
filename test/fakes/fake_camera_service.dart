@@ -89,8 +89,10 @@ class FakeCameraService implements CameraService {
     bool raw = false,
     bool poseAnalysis = false,
   }) async {
-    calls.add('open:$cameraId:${aspect.wire}${stillSize == null ? '' : ':${stillSize.width.toInt()}x${stillSize.height.toInt()}'}'
-        '${raw ? ':raw' : ''}${poseAnalysis ? ':pose' : ''}');
+    calls.add(
+      'open:$cameraId:${aspect.wire}${stillSize == null ? '' : ':${stillSize.width.toInt()}x${stillSize.height.toInt()}'}'
+      '${raw ? ':raw' : ''}${poseAnalysis ? ':pose' : ''}',
+    );
     poseAnalysisActive = poseAnalysis;
     final supportsRaw = cameras.any((c) => c.id == cameraId && c.supportsRaw);
     rawActive = raw && supportsRaw;
@@ -107,7 +109,14 @@ class FakeCameraService implements CameraService {
       throw error;
     }
     openCameraId = cameraId;
-    final info = openInfo(cameraId, aspect, settings: settings, stillSize: stillSize, raw: rawActive, poseAnalysis: poseAnalysis);
+    final info = openInfo(
+      cameraId,
+      aspect,
+      settings: settings,
+      stillSize: stillSize,
+      raw: rawActive,
+      poseAnalysis: poseAnalysis,
+    );
     emit(CameraStateEvent('previewing', info));
     return info;
   }
@@ -176,20 +185,32 @@ class FakeCameraService implements CameraService {
   @override
   Future<CameraSettings> focusAt(Offset point) async {
     calls.add('focusAt:${point.dx.toStringAsFixed(2)},${point.dy.toStringAsFixed(2)}');
-    settings = _merge(settings, {'focusMode': 'point', 'focusPointX': point.dx, 'focusPointY': point.dy, 'aeAfLock': false});
+    settings = _merge(settings, {
+      'focusMode': 'point',
+      'focusPointX': point.dx,
+      'focusPointY': point.dy,
+      'aeAfLock': false,
+    });
     return settings;
   }
 
   @override
   Future<CameraSettings> resetFocus() async {
     calls.add('resetFocus');
-    settings = _merge(settings, {'focusMode': 'continuous', 'focusPointX': null, 'focusPointY': null, 'aeAfLock': false});
+    settings = _merge(settings, {
+      'focusMode': 'continuous',
+      'focusPointX': null,
+      'focusPointY': null,
+      'aeAfLock': false,
+    });
     return settings;
   }
 
   static CameraSettings _merge(CameraSettings s, Map<String, Object?> u) {
     Object? pick(String k, Object? current) => u.containsKey(k) ? u[k] : current;
-    final derivedExposure = u.containsKey('iso') && u['iso'] != null && pick('exposureNs', s.exposureNs) == null ? 10000000 : null;
+    final derivedExposure = u.containsKey('iso') && u['iso'] != null && pick('exposureNs', s.exposureNs) == null
+        ? 10000000
+        : null;
     return CameraSettings.fromMap({
       'zoomRatio': pick('zoomRatio', s.zoomRatio),
       'evIndex': pick('evIndex', s.evIndex),
@@ -207,66 +228,71 @@ class FakeCameraService implements CameraService {
     });
   }
 
-  static CameraOpenInfo openInfo(String cameraId, CaptureAspect aspect,
-          {CameraSettings settings = const CameraSettings(), Size? stillSize, bool raw = false, bool poseAnalysis = false}) =>
-      CameraOpenInfo(
-        cameraId: cameraId,
-        aspect: aspect,
-        textureId: 1,
-        settings: settings,
-        rawSize: raw ? const Size(4080, 3060) : null,
-        poseAnalysis: poseAnalysis,
-        previewSize: aspect == CaptureAspect.ratio16x9 ? const Size(1920, 1080) : const Size(1440, 1080),
-        stillSize: stillSize ?? (aspect == CaptureAspect.ratio16x9 ? const Size(4080, 2296) : const Size(4080, 3060)),
-        sensorOrientation: cameraId == '1' ? 270 : 90,
-        facing: cameraId == '1' ? CameraFacing.front : CameraFacing.back,
-        handlesCropAndRotation: false,
-      );
+  static CameraOpenInfo openInfo(
+    String cameraId,
+    CaptureAspect aspect, {
+    CameraSettings settings = const CameraSettings(),
+    Size? stillSize,
+    bool raw = false,
+    bool poseAnalysis = false,
+  }) => CameraOpenInfo(
+    cameraId: cameraId,
+    aspect: aspect,
+    textureId: 1,
+    settings: settings,
+    rawSize: raw ? const Size(4080, 3060) : null,
+    poseAnalysis: poseAnalysis,
+    previewSize: aspect == CaptureAspect.ratio16x9 ? const Size(1920, 1080) : const Size(1440, 1080),
+    stillSize: stillSize ?? (aspect == CaptureAspect.ratio16x9 ? const Size(4080, 2296) : const Size(4080, 3060)),
+    sensorOrientation: cameraId == '1' ? 270 : 90,
+    facing: cameraId == '1' ? CameraFacing.front : CameraFacing.back,
+    handlesCropAndRotation: false,
+  );
 
   static CameraInfo backCamera() => CameraInfo.fromMap({
-        'id': '0',
-        'facing': 'back',
-        'sensorOrientation': 90,
-        'equivalentFocalLengthMm': 24.0,
-        'hasFlash': true,
-        'supportsRaw': true,
-        'supportsManualSensor': true,
-        'supportsManualFocus': true,
-        'supportsTapToFocus': true,
-        'supportsTapToMeter': true,
-        'maxAfRegions': 1,
-        'isoRange': [50, 3200],
-        'exposureTimeRangeNs': [100000, 1000000000],
-        'exposureCompensationRange': [-12, 12],
-        'exposureCompensationStep': 1 / 6,
-        'minFocusDistanceDiopters': 10.0,
-        'awbModes': [1, 2, 3, 5, 6],
-        'zoomRatioRange': [0.6, 10.0],
-        'jpegHighResolutionSizes': [
-          [8160, 6120],
-        ],
-        'jpegSizes': [
-          [4080, 3060],
-          [4080, 2296],
-          [3000, 3000],
-          [2048, 1536],
-        ],
-        'previewSizes': [
-          [1440, 1080],
-          [1920, 1080],
-        ],
-      });
+    'id': '0',
+    'facing': 'back',
+    'sensorOrientation': 90,
+    'equivalentFocalLengthMm': 24.0,
+    'hasFlash': true,
+    'supportsRaw': true,
+    'supportsManualSensor': true,
+    'supportsManualFocus': true,
+    'supportsTapToFocus': true,
+    'supportsTapToMeter': true,
+    'maxAfRegions': 1,
+    'isoRange': [50, 3200],
+    'exposureTimeRangeNs': [100000, 1000000000],
+    'exposureCompensationRange': [-12, 12],
+    'exposureCompensationStep': 1 / 6,
+    'minFocusDistanceDiopters': 10.0,
+    'awbModes': [1, 2, 3, 5, 6],
+    'zoomRatioRange': [0.6, 10.0],
+    'jpegHighResolutionSizes': [
+      [8160, 6120],
+    ],
+    'jpegSizes': [
+      [4080, 3060],
+      [4080, 2296],
+      [3000, 3000],
+      [2048, 1536],
+    ],
+    'previewSizes': [
+      [1440, 1080],
+      [1920, 1080],
+    ],
+  });
 
   static CameraInfo frontCamera() => CameraInfo.fromMap({
-        'id': '1',
-        'facing': 'front',
-        'sensorOrientation': 270,
-        'equivalentFocalLengthMm': 27.0,
-        'jpegSizes': [
-          [3264, 2448],
-        ],
-        'previewSizes': [
-          [1440, 1080],
-        ],
-      });
+    'id': '1',
+    'facing': 'front',
+    'sensorOrientation': 270,
+    'equivalentFocalLengthMm': 27.0,
+    'jpegSizes': [
+      [3264, 2448],
+    ],
+    'previewSizes': [
+      [1440, 1080],
+    ],
+  });
 }

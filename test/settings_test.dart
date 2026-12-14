@@ -21,8 +21,12 @@ class _FakeAppInfo extends AppInfoService {
   Future<AppInfo?> load() async => info;
 }
 
-const _releaseInfo =
-    AppInfo(versionName: '1.0.0', versionCode: 1, androidSdk: 37, permissions: ['android.permission.CAMERA']);
+const _releaseInfo = AppInfo(
+  versionName: '1.0.0',
+  versionCode: 1,
+  androidSdk: 37,
+  permissions: ['android.permission.CAMERA'],
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -30,16 +34,26 @@ void main() {
   setUpAll(() => tmp = Directory.systemTemp.createTempSync('posecam_settings_test'));
   tearDownAll(() => tmp.deleteSync(recursive: true));
 
-  Future<(AppPreferences, FakeReferenceService)> pumpSettings(WidgetTester tester, {AppInfo? info = _releaseInfo}) async {
+  Future<(AppPreferences, FakeReferenceService)> pumpSettings(
+    WidgetTester tester, {
+    AppInfo? info = _releaseInfo,
+  }) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
     final prefs = AppPreferences.memory();
-    final refs = FakeReferenceService(recentList: [testReference(tmp, name: 'r1.png'), testReference(tmp, name: 'r2.png')]);
-    await tester.pumpWidget(MaterialApp(
-      theme: PoseCamTheme.dark(),
-      home: SettingsScreen(preferences: prefs, referenceService: refs, appInfo: _FakeAppInfo(info)),
-    ));
+    final refs = FakeReferenceService(
+      recentList: [
+        testReference(tmp, name: 'r1.png'),
+        testReference(tmp, name: 'r2.png'),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PoseCamTheme.dark(),
+        home: SettingsScreen(preferences: prefs, referenceService: refs, appInfo: _FakeAppInfo(info)),
+      ),
+    );
     await tester.pumpAndSettle();
     return (prefs, refs);
   }
@@ -59,7 +73,9 @@ void main() {
     final (prefs, _) = await pumpSettings(tester);
     expect(find.text('45%'), findsOneWidget);
     final slider = find.byKey(const Key('settingsOpacity'));
-    await tester.tapAt(tester.getTopLeft(slider) + Offset(tester.getSize(slider).width * 0.15, tester.getSize(slider).height / 2));
+    await tester.tapAt(
+      tester.getTopLeft(slider) + Offset(tester.getSize(slider).width * 0.15, tester.getSize(slider).height / 2),
+    );
     await tester.pumpAndSettle();
     expect(prefs.defaultOpacity, lessThan(0.3));
     expect(find.text('${(prefs.defaultOpacity * 100).round()}%'), findsOneWidget);
@@ -68,6 +84,8 @@ void main() {
   testWidgets('clearing recent references asks first, then removes them', (tester) async {
     final (_, refs) = await pumpSettings(tester);
     await tester.scrollUntilVisible(find.byKey(const Key('clearRecents')), 200);
+    await tester.ensureVisible(find.byKey(const Key('clearRecents')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('clearRecents')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel'));
@@ -91,12 +109,15 @@ void main() {
   });
 
   testWidgets('the INTERNET permission is explained as being for ads', (tester) async {
-    await pumpSettings(tester,
-        info: const AppInfo(
-            versionName: '1.0.0',
-            versionCode: 1,
-            androidSdk: 37,
-            permissions: ['android.permission.INTERNET', 'android.permission.CAMERA']));
+    await pumpSettings(
+      tester,
+      info: const AppInfo(
+        versionName: '1.0.0',
+        versionCode: 1,
+        androidSdk: 37,
+        permissions: ['android.permission.INTERNET', 'android.permission.CAMERA'],
+      ),
+    );
     await tester.scrollUntilVisible(find.byKey(const Key('permissionsInfo')), 200);
     expect(find.textContaining('Internet (ads in the free version)'), findsOneWidget);
   });
@@ -120,11 +141,13 @@ void main() {
     final prefs = AppPreferences.memory()..defaultOpacity = 0.7;
     final ref = testReference(tmp, name: 'ref.png');
     final refs = FakeReferenceService()..nextPick = ref;
-    await tester.pumpWidget(MaterialApp(
-      theme: PoseCamTheme.dark(),
-      navigatorObservers: [routeObserver],
-      home: HomeScreen(preferences: prefs, referenceService: refs, cameraService: FakeCameraService()),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PoseCamTheme.dark(),
+        navigatorObservers: [routeObserver],
+        home: HomeScreen(preferences: prefs, referenceService: refs, cameraService: FakeCameraService()),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('openSettings')));
     await tester.pumpAndSettle();
@@ -144,11 +167,22 @@ void main() {
     tester.view.physicalSize = const Size(720, 1280); // 360x640 dp
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
-    final refs = FakeReferenceService(recentList: [testReference(tmp, name: 'a.png'), testReference(tmp, name: 'b.png')]);
-    await tester.pumpWidget(MaterialApp(
-      theme: PoseCamTheme.dark(),
-      home: HomeScreen(preferences: AppPreferences.memory(), referenceService: refs, cameraService: FakeCameraService()),
-    ));
+    final refs = FakeReferenceService(
+      recentList: [
+        testReference(tmp, name: 'a.png'),
+        testReference(tmp, name: 'b.png'),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PoseCamTheme.dark(),
+        home: HomeScreen(
+          preferences: AppPreferences.memory(),
+          referenceService: refs,
+          cameraService: FakeCameraService(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     final page = find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)).first;
@@ -157,7 +191,12 @@ void main() {
   });
 
   test('app info parses the native map', () {
-    final i = AppInfo.fromMap({'versionName': '1.2.3', 'versionCode': 7, 'androidSdk': 34, 'permissions': ['a']});
+    final i = AppInfo.fromMap({
+      'versionName': '1.2.3',
+      'versionCode': 7,
+      'androidSdk': 34,
+      'permissions': ['a'],
+    });
     expect(i.versionName, '1.2.3');
     expect(i.permissions, ['a']);
   });

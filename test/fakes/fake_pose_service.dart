@@ -30,7 +30,9 @@ Pose poseFrom(Map<int, Offset> joints, {Set<int> hidden = const {}}) => Pose([
 ]);
 
 /// Wire format of [pose] (what the native side sends).
-List<double> packPose(Pose pose) => [for (final l in pose.landmarks) ...[l.x, l.y, l.likelihood]];
+List<double> packPose(Pose pose) => [
+  for (final l in pose.landmarks) ...[l.x, l.y, l.likelihood],
+];
 
 class FakePoseService implements PoseService {
   FakePoseService({this.pose, this.error});

@@ -91,16 +91,18 @@ void main() {
     expect(CameraEvent.fromMap({'event': 'state', 'state': 'opening', 'info': null}), isA<CameraStateEvent>());
     final err = CameraEvent.fromMap({'event': 'error', 'code': 'cameraInUse', 'message': 'x'});
     expect(err, isA<CameraErrorEvent>());
-    final done = CameraEvent.fromMap({
-      'event': 'captureCompleted',
-      'uri': 'content://media/1',
-      'displayName': 'PoseCam_20261202_221530.jpg',
-      'width': 4080,
-      'height': 3060,
-      'sizeBytes': 5000000,
-      'jpegOrientation': 90,
-      'exifOrientation': 6,
-    }) as CaptureCompletedEvent;
+    final done =
+        CameraEvent.fromMap({
+              'event': 'captureCompleted',
+              'uri': 'content://media/1',
+              'displayName': 'PoseCam_20261202_221530.jpg',
+              'width': 4080,
+              'height': 3060,
+              'sizeBytes': 5000000,
+              'jpegOrientation': 90,
+              'exifOrientation': 6,
+            })
+            as CaptureCompletedEvent;
     expect(done.result.width, 4080);
     expect(CameraEvent.fromMap({'event': 'nonsense'}), isNull);
   });

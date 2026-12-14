@@ -410,7 +410,7 @@ are passed at build time (README, "Ads").
 | Rewarded video on a device | **Not tested** | Covered by widget tests with a fake ad service only. |
 | Phone (S23 FE) | **Not tested** | Phone not connected this phase. |
 | Release permissions | Checked (aapt2) | CAMERA, INTERNET, ACCESS_NETWORK_STATE, AD_ID, ACCESS_ADSERVICES_AD_ID / _ATTRIBUTION / _TOPICS, WAKE_LOCK, FOREGROUND_SERVICE, app-private receiver permission. RECEIVE_BOOT_COMPLETED is no longer declared. Settings and README list them. |
-| Subscription purchase | **Not implemented** | Phase 13 (Google Play Billing). The Pro sheet says "coming soon". |
+| Subscription purchase | Implemented in Phase 13 | See below. |
 
 ### Problems found and fixed
 - **Home screen disappeared on the free version (widget test):** the banner was wrapped in a
@@ -421,3 +421,22 @@ are passed at build time (README, "Ads").
 - `flutter analyze`: no issues
 - `flutter test`: 159/159 passed (14 new in `monetization_test.dart`)
 - Release APK sizes: arm64 38.7 MB, armeabi-v7a 32.7 MB, x86_64 41.1 MB (arm64 was 34.4 MB)
+
+## Phase 13 — PoseCam Pro subscription (2026-12-14)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Plans and prices from Play offers | Tested (unit) | One plan per base plan, lowest first payment kept, monthly before yearly, "Save 44%" for ₹999/year vs ₹149/month, "1 week free", "₹49.00 for the first 3 months". |
+| Pro sheet: buy, pending, failed, cancelled | Tested (widget, fake Play) | Buying turns Pro on, closes the sheet and says "Welcome to PoseCam Pro"; pending stays free with a message; a failure shows Play's message; cancel shows nothing. Renewal terms are shown with the prices. |
+| Restore purchase | Tested (widget, fake Play) | Found → Pro; none → "No PoseCam Pro subscription found"; Play unreachable → message, nothing changed. |
+| Expiry and offline | Tested (unit, fake Play) | Play reports no subscription → Pro off and ads back; Play unreachable → cached Pro kept. |
+| Simulate Pro (debug) separate from purchase | Tested (unit) | Survives a Play check reporting no subscription. |
+| Pro users: "active" and Manage subscription | Tested (widget) | Opens Google Play's subscription page (the link itself not opened in tests). |
+| Real purchase through Google Play | **Not tested** | Needs the app on a Play Console testing track with `posecam_pro` created and a license-test account (README, "PoseCam Pro"). |
+| Release build without Google Play billing | Tested (emulator) | x86_64 release APK on an image without Play billing ("billing API version 3 is not supported"): app starts, stays free, Pro sheet shows "Google Play isn't available on this device…", Restore says it couldn't reach Google Play, no crash. Release APK declares `com.android.vending.BILLING` (aapt2). |
+| Phone (S23 FE) | **Not tested** | Phone not connected. |
+
+### Automated test results
+- `flutter analyze`: no issues
+- `flutter test`: 171/171 passed (12 new in `billing_test.dart`)
+- Release APK sizes: arm64 39.2 MB, armeabi-v7a 33.2 MB, x86_64 41.6 MB

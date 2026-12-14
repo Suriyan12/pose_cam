@@ -26,11 +26,13 @@ void main() {
   tearDownAll(() => tmp.deleteSync(recursive: true));
 
   Future<void> pump(WidgetTester tester, FakeReferenceService refs, FakeCameraService camera) async {
-    await tester.pumpWidget(MaterialApp(
-      theme: PoseCamTheme.dark(),
-      navigatorObservers: [routeObserver],
-      home: HomeScreen(preferences: AppPreferences.memory(), referenceService: refs, cameraService: camera),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PoseCamTheme.dark(),
+        navigatorObservers: [routeObserver],
+        home: HomeScreen(preferences: AppPreferences.memory(), referenceService: refs, cameraService: camera),
+      ),
+    );
     await tester.pumpAndSettle();
   }
 

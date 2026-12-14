@@ -25,17 +25,23 @@ void main() {
   });
   tearDownAll(() => tmp.deleteSync(recursive: true));
 
-  Future<(FakeCameraService, AppPreferences)> pump(WidgetTester tester, {ReferenceImage? ref, FakeCameraService? svc}) async {
+  Future<(FakeCameraService, AppPreferences)> pump(
+    WidgetTester tester, {
+    ReferenceImage? ref,
+    FakeCameraService? svc,
+  }) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
     final service = svc ?? FakeCameraService();
     final prefs = AppPreferences.memory();
-    await tester.pumpWidget(MaterialApp(
-      theme: PoseCamTheme.dark(),
-      navigatorObservers: [routeObserver],
-      home: CameraScreen(service: service, reference: ref, preferences: prefs),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PoseCamTheme.dark(),
+        navigatorObservers: [routeObserver],
+        home: CameraScreen(service: service, reference: ref, preferences: prefs),
+      ),
+    );
     await tester.pumpAndSettle();
     return (service, prefs);
   }
@@ -206,10 +212,7 @@ void main() {
     final slider = find.byKey(const Key('zoomSlider'));
     final box = tester.getRect(slider);
     // The track spans the slider minus its 14 px inset on each side.
-    Offset at(double z) => Offset(
-          box.left + 14 + (box.width - 28) * ZoomBar.positionFor(z, 0.6, 10.0),
-          box.center.dy,
-        );
+    Offset at(double z) => Offset(box.left + 14 + (box.width - 28) * ZoomBar.positionFor(z, 0.6, 10.0), box.center.dy);
     final g = await tester.startGesture(at(1.0));
     await g.moveTo(at(2.5));
     await tester.pump();
@@ -223,10 +226,18 @@ void main() {
     final handle = tester.ensureSemantics();
     final (service, _) = await pump(tester);
     final node = find.bySemanticsLabel('Zoom');
-    expect(tester.getSemantics(node), matchesSemantics(
-      label: 'Zoom', value: '1×', increasedValue: '1.1×', decreasedValue: '0.9×',
-      isSlider: true, hasIncreaseAction: true, hasDecreaseAction: true,
-    ));
+    expect(
+      tester.getSemantics(node),
+      matchesSemantics(
+        label: 'Zoom',
+        value: '1×',
+        increasedValue: '1.1×',
+        decreasedValue: '0.9×',
+        isSlider: true,
+        hasIncreaseAction: true,
+        hasDecreaseAction: true,
+      ),
+    );
     tester.semantics.performAction(find.semantics.byLabel('Zoom'), SemanticsAction.increase);
     await tester.pumpAndSettle();
     expect(service.settings.zoomRatio, closeTo(1.1, 1e-9));
@@ -287,9 +298,19 @@ void main() {
 
   testWidgets('without high-res sizes the largest standard size is labelled Max', (tester) async {
     final noHr = CameraInfo.fromMap({
-      'id': '0', 'facing': 'back', 'sensorOrientation': 90, 'equivalentFocalLengthMm': 23.0,
-      'jpegSizes': [[4080, 3060], [4000, 3000], [1920, 1440], [1440, 1080]],
-      'previewSizes': [[1440, 1080]],
+      'id': '0',
+      'facing': 'back',
+      'sensorOrientation': 90,
+      'equivalentFocalLengthMm': 23.0,
+      'jpegSizes': [
+        [4080, 3060],
+        [4000, 3000],
+        [1920, 1440],
+        [1440, 1080],
+      ],
+      'previewSizes': [
+        [1440, 1080],
+      ],
     });
     await pump(tester, svc: FakeCameraService(cameras: [noHr, FakeCameraService.frontCamera()]));
     await tester.tap(find.byKey(const Key('settingsToggle')));

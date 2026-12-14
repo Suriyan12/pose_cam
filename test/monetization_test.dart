@@ -222,7 +222,7 @@ void main() {
       // The banner is only as tall as the ad; the home content stays on screen.
       expect(tester.getSize(find.byType(AdBanner)).height, 50);
       expect(find.byKey(const Key('selectReference')), findsOneWidget);
-      e.isPro = true;
+      e.purchasedPro = true;
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('fakeBanner_home')), findsNothing);
 

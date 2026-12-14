@@ -44,11 +44,13 @@ void main() {
     final camera = FakeCameraService();
     final poseService = poses ?? FakePoseService(pose: poseFrom(standingJoints));
     final preferences = prefs ?? AppPreferences.memory();
-    await tester.pumpWidget(MaterialApp(
-      theme: PoseCamTheme.dark(),
-      navigatorObservers: [routeObserver],
-      home: CameraScreen(service: camera, reference: reference, preferences: preferences, poseService: poseService),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PoseCamTheme.dark(),
+        navigatorObservers: [routeObserver],
+        home: CameraScreen(service: camera, reference: reference, preferences: preferences, poseService: poseService),
+      ),
+    );
     await tester.pumpAndSettle();
     return (camera, poseService, preferences);
   }
@@ -65,10 +67,11 @@ void main() {
       rotation: 0,
     );
     return [
-      for (var i = 0; i < Pose.count; i++) ...() {
-        final n = placed.normalized(i, _previewAspect) + shift;
-        return [n.dx, n.dy, placed.has(i) ? 0.99 : 0.05];
-      }(),
+      for (var i = 0; i < Pose.count; i++)
+        ...() {
+          final n = placed.normalized(i, _previewAspect) + shift;
+          return [n.dx, n.dy, placed.has(i) ? 0.99 : 0.05];
+        }(),
     ];
   }
 

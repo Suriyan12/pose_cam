@@ -14,7 +14,12 @@ import 'fakes/fake_gallery_service.dart';
 void main() {
   group('GalleryScreen', () {
     Future<void> pump(WidgetTester tester, FakeGalleryService g) async {
-      await tester.pumpWidget(MaterialApp(theme: PoseCamTheme.dark(), home: GalleryScreen(service: g)));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PoseCamTheme.dark(),
+          home: GalleryScreen(service: g),
+        ),
+      );
       await tester.pumpAndSettle();
     }
 
@@ -29,10 +34,12 @@ void main() {
     });
 
     testWidgets('lists photos with thumbnails; DNGs are marked; tap opens the viewer', (tester) async {
-      final g = FakeGalleryService(items: [
-        FakeGalleryService.item('PoseCam_20261203_120000.jpg', id: 1),
-        FakeGalleryService.item('PoseCam_20261203_120000.dng', mime: 'image/x-adobe-dng', id: 2),
-      ]);
+      final g = FakeGalleryService(
+        items: [
+          FakeGalleryService.item('PoseCam_20261203_120000.jpg', id: 1),
+          FakeGalleryService.item('PoseCam_20261203_120000.dng', mime: 'image/x-adobe-dng', id: 2),
+        ],
+      );
       await pump(tester, g);
       expect(find.byType(Image), findsNWidgets(2));
       expect(find.text('DNG'), findsOneWidget);
@@ -76,11 +83,13 @@ void main() {
       final camera = FakeCameraService();
       final gallery = FakeGalleryService();
       final prefs = AppPreferences.memory();
-      await tester.pumpWidget(MaterialApp(
-        theme: PoseCamTheme.dark(),
-        navigatorObservers: [routeObserver],
-        home: CameraScreen(service: camera, gallery: gallery, preferences: prefs),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PoseCamTheme.dark(),
+          navigatorObservers: [routeObserver],
+          home: CameraScreen(service: camera, gallery: gallery, preferences: prefs),
+        ),
+      );
       await tester.pumpAndSettle();
       return (camera, gallery, prefs);
     }
@@ -131,9 +140,15 @@ void main() {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.5;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(MaterialApp(
-        home: CameraScreen(service: FakeCameraService(), gallery: FakeGalleryService(), preferences: AppPreferences.memory()),
-      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CameraScreen(
+            service: FakeCameraService(),
+            gallery: FakeGalleryService(),
+            preferences: AppPreferences.memory(),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       await shoot(tester);
       expect(tester.takeException(), isNull);

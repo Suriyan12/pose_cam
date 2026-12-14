@@ -42,31 +42,76 @@ void main() {
 
     test('a landscape image is letterboxed in a portrait preview', () {
       // Preview 3:4 (aspect 0.75), image 3:2: fitted width = 0.75, height = 0.5, centered.
-      final placed = PlacedPose.reference(p, previewAspect: 0.75, imageAspect: 1.5, offset: Offset.zero, scale: 1, rotation: 0);
+      final placed = PlacedPose.reference(
+        p,
+        previewAspect: 0.75,
+        imageAspect: 1.5,
+        offset: Offset.zero,
+        scale: 1,
+        rotation: 0,
+      );
       expect(placed.normalized(Joint.nose, 0.75), const Offset(0.5, 0.5));
       // Image top-left corner (0,0) lands at y = 0.25 of the preview.
       final corner = PlacedPose.reference(
         poseFrom({...standingJoints, Joint.nose: Offset.zero}),
-        previewAspect: 0.75, imageAspect: 1.5, offset: Offset.zero, scale: 1, rotation: 0,
+        previewAspect: 0.75,
+        imageAspect: 1.5,
+        offset: Offset.zero,
+        scale: 1,
+        rotation: 0,
       ).normalized(Joint.nose, 0.75);
       expect(corner.dx, closeTo(0, 1e-9));
       expect(corner.dy, closeTo(0.25, 1e-9));
     });
 
     test('offset, scale and rotation move the pose like the overlay image', () {
-      final base = PlacedPose.reference(p, previewAspect: 1, imageAspect: 1, offset: Offset.zero, scale: 1, rotation: 0);
-      final moved = PlacedPose.reference(p, previewAspect: 1, imageAspect: 1, offset: const Offset(0.1, -0.2), scale: 1, rotation: 0);
-      expect(moved.points[Joint.leftWrist] - base.points[Joint.leftWrist], within(distance: 1e-9, from: const Offset(0.1, -0.2)));
+      final base = PlacedPose.reference(
+        p,
+        previewAspect: 1,
+        imageAspect: 1,
+        offset: Offset.zero,
+        scale: 1,
+        rotation: 0,
+      );
+      final moved = PlacedPose.reference(
+        p,
+        previewAspect: 1,
+        imageAspect: 1,
+        offset: const Offset(0.1, -0.2),
+        scale: 1,
+        rotation: 0,
+      );
+      expect(
+        moved.points[Joint.leftWrist] - base.points[Joint.leftWrist],
+        within(distance: 1e-9, from: const Offset(0.1, -0.2)),
+      );
 
       final big = PlacedPose.reference(p, previewAspect: 1, imageAspect: 1, offset: Offset.zero, scale: 2, rotation: 0);
       // Image center stays put; everything else doubles its distance from it.
-      expect(big.points[Joint.leftWrist], within(distance: 1e-9, from: const Offset(0.5, 0.5) + (standingJoints[Joint.leftWrist]! - const Offset(0.5, 0.5)) * 2));
+      expect(
+        big.points[Joint.leftWrist],
+        within(
+          distance: 1e-9,
+          from: const Offset(0.5, 0.5) + (standingJoints[Joint.leftWrist]! - const Offset(0.5, 0.5)) * 2,
+        ),
+      );
 
-      final turned = PlacedPose.reference(p, previewAspect: 1, imageAspect: 1, offset: Offset.zero, scale: 1, rotation: math.pi / 2);
+      final turned = PlacedPose.reference(
+        p,
+        previewAspect: 1,
+        imageAspect: 1,
+        offset: Offset.zero,
+        scale: 1,
+        rotation: math.pi / 2,
+      );
       // 90° clockwise on screen (y down): a point right of center ends up below it.
       final right = PlacedPose.reference(
         poseFrom({...standingJoints, Joint.nose: const Offset(0.7, 0.5)}),
-        previewAspect: 1, imageAspect: 1, offset: Offset.zero, scale: 1, rotation: math.pi / 2,
+        previewAspect: 1,
+        imageAspect: 1,
+        offset: Offset.zero,
+        scale: 1,
+        rotation: math.pi / 2,
       );
       expect(turned.points[Joint.nose], within(distance: 1e-9, from: const Offset(0.5, 0.5)));
       expect(right.points[Joint.nose], within(distance: 1e-9, from: const Offset(0.5, 0.7)));

@@ -27,11 +27,13 @@ void main() {
     tester.view.devicePixelRatio = 2.6;
     addTearDown(tester.view.reset);
     final service = FakeCameraService();
-    await tester.pumpWidget(MaterialApp(
-      theme: PoseCamTheme.dark(),
-      navigatorObservers: [routeObserver],
-      home: CameraScreen(service: service, reference: ref),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PoseCamTheme.dark(),
+        navigatorObservers: [routeObserver],
+        home: CameraScreen(service: service, reference: ref),
+      ),
+    );
     await tester.pumpAndSettle();
     return service;
   }

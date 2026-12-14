@@ -100,7 +100,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           : 'Remove ads and unlock unlimited pose match, manual controls and RAW.',
                       style: PoseCamText.caption,
                     ),
-                    onTap: entitlements.isPro ? null : () => showProSheet(context),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => showProSheet(context),
                   ),
                 ),
                 if (kDebugMode)
@@ -109,8 +110,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     builder: (context, _) => SwitchListTile(
                       key: const Key('settingsSimulatePro'),
                       title: const Text('Simulate Pro (developer builds only)'),
-                      value: entitlements.isPro,
-                      onChanged: (v) => entitlements.isPro = v,
+                      value: entitlements.simulatedPro,
+                      onChanged: (v) => entitlements.simulatedPro = v,
                     ),
                   ),
                 if (ads.privacyOptionsRequired)
@@ -213,7 +214,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: Text(
                 'Photos, reference images and pose detection never leave your phone, and there is no account. '
                 'The free version shows ads from Google AdMob, which uses the internet and your advertising ID '
-                '(you can reset it in Android settings). PoseCam Pro has no ads.',
+                '(you can reset it in Android settings). PoseCam Pro has no ads; it is bought through '
+                'Google Play, and PoseCam never sees your payment details.',
                 style: PoseCamText.caption,
               ),
             ),
@@ -256,6 +258,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           'android.permission.CAMERA' => 'Camera (to take photos)',
           'android.permission.INTERNET' => 'Internet (ads in the free version)',
           'com.google.android.gms.permission.AD_ID' => 'Advertising ID (ads in the free version)',
+          'com.android.vending.BILLING' => 'Google Play billing (PoseCam Pro subscription)',
           'android.permission.ACCESS_ADSERVICES_AD_ID' ||
           'android.permission.ACCESS_ADSERVICES_ATTRIBUTION' ||
           'android.permission.ACCESS_ADSERVICES_TOPICS' => null,

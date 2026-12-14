@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:posecam/features/reference/reference_service.dart';
 
 /// 1×1 PNG so Image.file has a real, decodable file in widget tests.
-final _png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+final _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+);
 
 /// Creates a real image file and returns a reference describing it with the given logical size
 /// (the overlay lays out from the reported width/height, like the native store's output).

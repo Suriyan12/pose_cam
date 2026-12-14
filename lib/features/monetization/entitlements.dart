@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// What the user may use: free (with ads and limits) or Pro (subscription, Phase 13).
+/// What the user may use: free (with ads and limits) or Pro (Google Play subscription).
 ///
 /// Free users get [freePoseSessionsPerDay] pose-match sessions a day (a session = one camera
 /// visit where pose match starts). Watching a rewarded ad unlocks pose match for
@@ -29,6 +29,7 @@ class Entitlements extends ChangeNotifier {
   SharedPreferences? _prefs;
 
   bool _pro = false;
+  bool _simulatedPro = false;
   String _sessionsDay = '';
   int _sessionsUsed = 0;
   DateTime? _unlockedUntil;
@@ -38,6 +39,7 @@ class Entitlements extends ChangeNotifier {
     try {
       final p = _prefs = await SharedPreferences.getInstance();
       _pro = p.getBool('ent.pro') ?? false;
+      _simulatedPro = kDebugMode && (p.getBool('ent.simulatedPro') ?? false);
       _sessionsDay = p.getString('ent.poseDay') ?? '';
       _sessionsUsed = p.getInt('ent.poseUsed') ?? 0;
       final until = p.getInt('ent.poseUnlockedUntil');
@@ -48,28 +50,41 @@ class Entitlements extends ChangeNotifier {
     }
   }
 
-  bool get isPro => _pro;
+  bool get isPro => _pro || _simulatedPro;
 
-  /// Pro state. Set by the billing layer (Phase 13); in debug builds also by a developer switch.
-  set isPro(bool value) {
+  /// An active PoseCam Pro subscription, as last confirmed by Google Play (cached so Pro works
+  /// offline; re-checked at every start).
+  bool get purchasedPro => _pro;
+
+  set purchasedPro(bool value) {
     if (value == _pro) return;
     _pro = value;
     _prefs?.setBool('ent.pro', value);
     notifyListeners();
   }
 
-  bool get showsAds => !_pro;
+  /// Developer switch ("Simulate Pro", debug builds only); ignored in release builds.
+  bool get simulatedPro => _simulatedPro;
+
+  set simulatedPro(bool value) {
+    if (value == _simulatedPro) return;
+    _simulatedPro = value;
+    _prefs?.setBool('ent.simulatedPro', value);
+    notifyListeners();
+  }
+
+  bool get showsAds => !isPro;
 
   /// Manual ISO, shutter and focus distance.
-  bool get manualControls => _pro;
+  bool get manualControls => isPro;
 
   /// RAW (DNG) capture.
-  bool get raw => _pro;
+  bool get raw => isPro;
 
   /// Pose match is unlimited right now (Pro, or a rewarded unlock still running).
-  bool get poseUnlimited => _pro || (_unlockedUntil?.isAfter(_clock()) ?? false);
+  bool get poseUnlimited => isPro || (_unlockedUntil?.isAfter(_clock()) ?? false);
 
-  DateTime? get poseUnlockedUntil => poseUnlimited && !_pro ? _unlockedUntil : null;
+  DateTime? get poseUnlockedUntil => poseUnlimited && !isPro ? _unlockedUntil : null;
 
   int get poseSessionsLeft {
     if (poseUnlimited) return freePoseSessionsPerDay;

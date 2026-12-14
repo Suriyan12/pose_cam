@@ -10,25 +10,29 @@ import 'package:posecam/features/camera/widgets/capture_button.dart';
 import 'fakes/fake_camera_service.dart';
 
 Future<void> pumpCamera(WidgetTester tester, FakeCameraService service) async {
-  await tester.pumpWidget(MaterialApp(
-    theme: PoseCamTheme.dark(),
-    navigatorObservers: [routeObserver],
-    home: Builder(
-      builder: (context) => Scaffold(
-        body: Center(
-          child: TextButton(
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CameraScreen(service: service))),
-            child: const Text('go'),
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: PoseCamTheme.dark(),
+      navigatorObservers: [routeObserver],
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () =>
+                  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CameraScreen(service: service))),
+              child: const Text('go'),
+            ),
           ),
         ),
       ),
     ),
-  ));
+  );
   await tester.tap(find.text('go'));
   await tester.pumpAndSettle();
 }
 
-CaptureButton captureButton(WidgetTester tester) => tester.widget<CaptureButton>(find.byKey(const Key('captureButton')));
+CaptureButton captureButton(WidgetTester tester) =>
+    tester.widget<CaptureButton>(find.byKey(const Key('captureButton')));
 
 void main() {
   testWidgets('opens the back camera, shows preview texture and output size', (tester) async {
@@ -101,8 +105,10 @@ void main() {
   });
 
   testWidgets('permanent denial offers system settings', (tester) async {
-    final service =
-        FakeCameraService(permission: PermissionStatus.denied, requestResult: PermissionStatus.permanentlyDenied);
+    final service = FakeCameraService(
+      permission: PermissionStatus.denied,
+      requestResult: PermissionStatus.permanentlyDenied,
+    );
     await pumpCamera(tester, service);
     await tester.tap(find.text('Open settings'));
     expect(service.calls.last, 'openAppSettings');

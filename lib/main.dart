@@ -6,6 +6,7 @@ import 'core/preferences.dart';
 import 'core/theme/app_theme.dart';
 import 'features/home/home_screen.dart';
 import 'features/monetization/ad_service.dart';
+import 'features/monetization/billing_service.dart';
 import 'features/monetization/entitlements.dart';
 import 'features/monetization/monetization.dart';
 
@@ -26,16 +27,24 @@ Future<void> main() async {
   final preferences = AppPreferences();
   final entitlements = Entitlements();
   final ads = GoogleAdService();
-  runApp(PoseCamApp(preferences: preferences, entitlements: entitlements, ads: ads));
+  final billing = GooglePlayBillingService();
+  runApp(PoseCamApp(preferences: preferences, entitlements: entitlements, ads: ads, billing: billing));
   preferences.init();
-  // Ads (and Google's consent form, where required) only for the free version.
-  entitlements.init().then((_) {
-    if (entitlements.showsAds) ads.initialize();
+  entitlements.init().then((_) async {
+    // Confirm the subscription with Google Play first (a cached Pro may have ended), then
+    // start ads (and Google's consent form, where required) only for the free version.
+    await billing.start(entitlements);
+    void startAdsIfFree() {
+      if (entitlements.showsAds) ads.initialize();
+    }
+
+    startAdsIfFree();
+    entitlements.addListener(startAdsIfFree);
   });
 }
 
 class PoseCamApp extends StatelessWidget {
-  const PoseCamApp({super.key, this.preferences, this.entitlements, this.ads});
+  const PoseCamApp({super.key, this.preferences, this.entitlements, this.ads, this.billing});
 
   /// Loaded once at startup and shared by every screen (in-memory defaults when absent, e.g. tests).
   final AppPreferences? preferences;
@@ -43,6 +52,7 @@ class PoseCamApp extends StatelessWidget {
   /// Free/Pro state and ads; when absent (tests) everything is unlocked and there are no ads.
   final Entitlements? entitlements;
   final AdService? ads;
+  final BillingService? billing;
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +66,11 @@ class PoseCamApp extends StatelessWidget {
     );
     final e = entitlements;
     if (e == null) return app;
-    return Monetization(entitlements: e, ads: ads ?? const NoAdService(), child: app);
+    return Monetization(
+      entitlements: e,
+      ads: ads ?? const NoAdService(),
+      billing: billing ?? const NoBillingService(),
+      child: app,
+    );
   }
 }

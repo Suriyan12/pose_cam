@@ -548,3 +548,26 @@ the ad-services permissions (Google Mobile Ads, Phase 12); `WAKE_LOCK` and `FORE
   screen except the rewarded video the user starts from the locked pose badge. Manual
   ISO/shutter/focus tabs and RAW show a lock and the Pro sheet on the free version; a stored
   RAW preference is ignored while free.
+
+## PoseCam Pro subscription (Phase 13)
+
+- **`BillingService`** (`lib/features/monetization/billing_service.dart`):
+  `GooglePlayBillingService` on the `in_app_purchase` plugin (Play Billing Library 9).
+  `start()` listens to the purchase stream, then `restore()`: `queryPastPurchases` → an active
+  `posecam_pro` purchase in state *purchased* sets `Entitlements.purchasedPro`, none clears it,
+  an error changes nothing. Re-checked on app resume (at most every 10 minutes). Unacknowledged
+  purchases are completed (acknowledged) in both paths.
+- **Plans:** `queryProductDetails({'posecam_pro'})` returns one entry per eligible offer;
+  `plansFromOffers` keeps one per base plan (lowest first payment), labels the recurring price
+  and period from the last pricing phase, the trial/intro from the first, and the saving per
+  month against the dearest plan. Sorted shortest period first; the sheet shows the longest as
+  the main button.
+- **Buying:** `buyNonConsumable` with the offer's product details; the `Future` completes on the
+  next stream update for the product (purchased / pending / cancelled / error). Pending payments
+  turn Pro on later, when the stream reports *purchased*.
+- **`Entitlements`:** `isPro = purchasedPro || simulatedPro`; `simulatedPro` is the debug-only
+  developer switch, persisted separately and ignored in release builds, so a Play check never
+  undoes it and it never leaks into release.
+- **Ads after expiry:** `main.dart` starts the ad SDK whenever entitlements change to free
+  (e.g. a subscription ended), not only at launch.
+- `NoBillingService` (no scope / tests) and `FakeBillingService` (tests).

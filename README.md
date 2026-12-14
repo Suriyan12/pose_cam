@@ -4,7 +4,8 @@ Android camera for recreating reference photos: a transparent reference image
 is overlaid on a native Camera2 preview; captures come from the Camera2 still pipeline
 and never include the overlay.
 
-**Status:** Phase 12 complete (ads and free/Pro split, with Google's test ads); Phase 11 (tested on a Samsung Galaxy S23 FE and the Android emulator).
+**Status:** Phase 13 complete (PoseCam Pro subscription through Google Play Billing; needs the
+product set up in Play Console). Phase 12: ads and free/Pro split, with Google's test ads. Phase 11 (tested on a Samsung Galaxy S23 FE and the Android emulator).
 
 ## Features
 
@@ -38,7 +39,7 @@ and never include the overlay.
   gallery, at most one full-screen ad every 3 minutes after leaving the camera having taken a
   photo, and an optional rewarded video). Never on the camera while shooting. Free includes
   3 pose-match sessions a day (a rewarded video unlocks 1 hour more) and the 5 most recent
-  references. PoseCam Pro (subscription, Phase 13) removes ads and adds unlimited pose match,
+  references. PoseCam Pro (Google Play subscription) removes ads and adds unlimited pose match,
   manual ISO/shutter/focus, RAW and all recent references.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
@@ -181,6 +182,39 @@ flutter drive --driver=test_driver/integration_test.dart --target=integration_te
   the AdMob console (Privacy & messaging).
 - Pro users (or "Simulate Pro" in debug builds) make no ad requests and the SDK is not started.
 
+## PoseCam Pro (Google Play Billing)
+
+The app sells one subscription, product ID **`posecam_pro`**, and shows every active base plan
+of it (e.g. monthly and yearly) with the price Google Play gives for the user's country. Prices,
+country pricing, trials and intro offers are all set in Play Console; no app update is needed to
+change them.
+
+Set up (once, in Play Console):
+1. Upload a signed build to the **Internal testing** track (`flutter build appbundle --release`).
+   Play only lets you create subscriptions after a build with the billing permission is uploaded.
+2. **Monetize with Play > Products > Subscriptions > Create subscription**: product ID
+   `posecam_pro`, name "PoseCam Pro".
+3. Add base plans, e.g. `monthly` (auto-renewing, 1 month) and `yearly` (1 year). Any base plan
+   IDs work. Set the price, then adjust country prices (e.g. lower in India), and **Activate**.
+4. Optional: an offer on a base plan, e.g. a 7-day free trial for new customers. The app shows
+   it ("7 days free") only to users Play says are eligible.
+5. **Settings > License testing**: add the Google accounts that test. Their purchases are free,
+   and subscriptions renew every few minutes so renewals and expiry can be checked.
+6. Install from the internal testing link on a phone signed in with a tester account.
+
+How the app handles it:
+- Buying runs Google Play's own purchase screen; PoseCam never sees payment details. Purchases
+  are acknowledged at once (Play refunds unacknowledged purchases after 3 days).
+- Pro is cached on the phone so it works offline, and re-checked with Play at every start and
+  when the app returns to the foreground (at most every 10 minutes). If Play says there is no
+  active subscription, Pro turns off and ads come back. If Play can't be reached, the cached
+  state is kept.
+- "Restore purchase" in the Pro sheet re-checks with Play (new phone, reinstall). "Manage
+  subscription" opens Google Play's subscription page, where users cancel.
+- Purchases are verified only on the phone, against Google Play. There is no server check, so a
+  modified (rooted/patched) phone could fake Pro. A server check with the Play Developer API can
+  be added later if that becomes a problem.
+
 ## Permissions
 
 - **Runtime:** `CAMERA` only. No storage, location or microphone permission.
@@ -188,6 +222,7 @@ flutter drive --driver=test_driver/integration_test.dart --target=integration_te
   and Android's ad-services permissions (`ACCESS_ADSERVICES_AD_ID`, `_ATTRIBUTION`, `_TOPICS`),
   declared by the Google Mobile Ads SDK. Granted at install without a prompt. Users can reset or
   delete their advertising ID in Android settings.
+- **For the subscription:** `com.android.vending.BILLING`, declared by Google Play Billing.
 - **Added by the pose library:** `WAKE_LOCK` and `FOREGROUND_SERVICE`, declared by WorkManager,
   which Google's ML Kit uses for background housekeeping.
 - **Manifest:** release APKs also declare
