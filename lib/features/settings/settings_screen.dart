@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/preferences.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/pill.dart';
+import '../monetization/monetization.dart';
 import '../reference/reference_service.dart';
 import 'app_info.dart';
 
@@ -82,6 +84,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
           key: const Key('settingsList'),
           padding: const EdgeInsets.only(bottom: PoseCamSpace.xl),
           children: [
+            ...() {
+              final (entitlements, ads) = Monetization.of(context);
+              return [
+                const _Section('PoseCam Pro'),
+                ListenableBuilder(
+                  listenable: entitlements,
+                  builder: (context, _) => ListTile(
+                    key: const Key('settingsPro'),
+                    leading: const Icon(Icons.workspace_premium, color: PoseCamColors.accent),
+                    title: Text(entitlements.isPro ? 'PoseCam Pro is active' : 'Get PoseCam Pro'),
+                    subtitle: Text(
+                      entitlements.isPro
+                          ? 'No ads, unlimited pose match, manual controls and RAW.'
+                          : 'Remove ads and unlock unlimited pose match, manual controls and RAW.',
+                      style: PoseCamText.caption,
+                    ),
+                    onTap: entitlements.isPro ? null : () => showProSheet(context),
+                  ),
+                ),
+                if (kDebugMode)
+                  ListenableBuilder(
+                    listenable: entitlements,
+                    builder: (context, _) => SwitchListTile(
+                      key: const Key('settingsSimulatePro'),
+                      title: const Text('Simulate Pro (developer builds only)'),
+                      value: entitlements.isPro,
+                      onChanged: (v) => entitlements.isPro = v,
+                    ),
+                  ),
+                if (ads.privacyOptionsRequired)
+                  ListTile(
+                    key: const Key('privacyChoices'),
+                    leading: const Icon(Icons.privacy_tip_outlined),
+                    title: const Text('Ad privacy choices'),
+                    onTap: ads.showPrivacyOptions,
+                  ),
+              ];
+            }(),
             const _Section('Camera'),
             _ChoiceRow(
               title: 'Composition grid',
@@ -114,8 +154,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'Adds a DNG next to each JPEG on cameras that support RAW. DNG files are large.',
                 style: PoseCamText.caption,
               ),
-              value: prefs.raw,
-              onChanged: (v) => prefs.raw = v,
+              value: prefs.raw && Monetization.of(context).$1.raw,
+              onChanged: (v) => Monetization.of(context).$1.raw
+                  ? prefs.raw = v
+                  : showProSheet(context, reason: 'RAW (DNG) photos are part of PoseCam Pro.'),
             ),
             const _Section('Reference overlay'),
             SwitchListTile(
@@ -167,10 +209,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const ListTile(
               key: Key('privacyStatement'),
               leading: Icon(Icons.lock_outline),
-              title: Text('Everything stays on your device'),
+              title: Text('Your photos stay on your device'),
               subtitle: Text(
-                'PoseCam works fully offline. No account, no ads, no analytics and no internet permission. '
-                'Your photos and reference images are never uploaded.',
+                'Photos, reference images and pose detection never leave your phone, and there is no account. '
+                'The free version shows ads from Google AdMob, which uses the internet and your advertising ID '
+                '(you can reset it in Android settings). PoseCam Pro has no ads.',
                 style: PoseCamText.caption,
               ),
             ),
@@ -207,15 +250,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   static String _permissionsText(AppInfo? info) {
     if (info == null) return 'Camera only.';
-    final names = [
+    final names = <String?>[
       for (final p in info.permissions)
         switch (p) {
           'android.permission.CAMERA' => 'Camera (to take photos)',
-          'android.permission.INTERNET' => 'Internet (developer builds only, for debugging)',
+          'android.permission.INTERNET' => 'Internet (ads in the free version)',
+          'com.google.android.gms.permission.AD_ID' => 'Advertising ID (ads in the free version)',
+          'android.permission.ACCESS_ADSERVICES_AD_ID' ||
+          'android.permission.ACCESS_ADSERVICES_ATTRIBUTION' ||
+          'android.permission.ACCESS_ADSERVICES_TOPICS' => null,
           // Android 17 grants this implicitly to apps holding INTERNET (debug builds only here).
-          'android.permission.ACCESS_LOCAL_NETWORK' =>
-            'Local network (implied by Internet on Android 17+; developer builds only)',
-          'android.permission.ACCESS_NETWORK_STATE' => 'Network state (developer builds only)',
+          'android.permission.ACCESS_LOCAL_NETWORK' => 'Local network (implied by Internet on Android 17+)',
+          'android.permission.ACCESS_NETWORK_STATE' => 'Network state (ads)',
           // Declared by WorkManager, which Google's on-device pose library uses for background
           // housekeeping. Granted at install without a prompt; they give no access to your data.
           'android.permission.WAKE_LOCK' => 'Keep device awake (pose library background tasks)',
@@ -224,7 +270,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _ => p.replaceFirst('android.permission.', ''),
         },
     ];
-    return names.isEmpty ? 'None.' : names.join('\n');
+    // Android's Privacy Sandbox ad permissions are listed together.
+    final sandbox = info.permissions.any((p) => p.startsWith('android.permission.ACCESS_ADSERVICES'));
+    final shown = [...names.whereType<String>(), if (sandbox) 'Android ad services (ads in the free version)'];
+    return shown.isEmpty ? 'None.' : shown.join('\n');
   }
 }
 

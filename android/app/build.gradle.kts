@@ -41,6 +41,16 @@ if (hasReleaseKeystore) {
     if (!store.exists()) throw GradleException("PoseCam release keystore not found: $store")
 }
 
+// AdMob app ID. Google's sample ID shows test ads only; set the real one for store builds with
+// -Pposecam.admobAppId=ca-app-pub-...~... or the POSECAM_ADMOB_APP_ID environment variable.
+val admobSampleAppId = "ca-app-pub-3940256099942544~3347511713"
+val admobAppId: String = (project.findProperty("posecam.admobAppId") as String?)
+    ?: System.getenv("POSECAM_ADMOB_APP_ID")
+    ?: admobSampleAppId
+if (admobAppId == admobSampleAppId && gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
+    logger.warn("PoseCam: release build uses AdMob's SAMPLE app ID (test ads only). Set posecam.admobAppId before publishing.")
+}
+
 android {
     namespace = "com.posecam.app"
     compileSdk = flutter.compileSdkVersion
@@ -59,6 +69,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["admobAppId"] = admobAppId
     }
 
     signingConfigs {

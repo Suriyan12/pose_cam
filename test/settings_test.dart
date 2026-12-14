@@ -84,12 +84,13 @@ void main() {
   testWidgets('privacy, permissions and version come from the installed app', (tester) async {
     await pumpSettings(tester);
     await tester.scrollUntilVisible(find.byKey(const Key('aboutVersion')), 200);
-    expect(find.textContaining('no internet permission'), findsOneWidget);
+    expect(find.textContaining('never leave your phone'), findsOneWidget);
+    expect(find.textContaining('shows ads from Google AdMob'), findsOneWidget);
     expect(find.text('Camera (to take photos)'), findsOneWidget);
     expect(find.text('Version 1.0.0 (1)'), findsOneWidget);
   });
 
-  testWidgets('a debug build lists its debug-only INTERNET permission honestly', (tester) async {
+  testWidgets('the INTERNET permission is explained as being for ads', (tester) async {
     await pumpSettings(tester,
         info: const AppInfo(
             versionName: '1.0.0',
@@ -97,7 +98,7 @@ void main() {
             androidSdk: 37,
             permissions: ['android.permission.INTERNET', 'android.permission.CAMERA']));
     await tester.scrollUntilVisible(find.byKey(const Key('permissionsInfo')), 200);
-    expect(find.textContaining('Internet (developer builds only'), findsOneWidget);
+    expect(find.textContaining('Internet (ads in the free version)'), findsOneWidget);
   });
 
   testWidgets('licenses page opens', (tester) async {

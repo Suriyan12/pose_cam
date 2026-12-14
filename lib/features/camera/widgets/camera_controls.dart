@@ -7,6 +7,7 @@ import '../../../core/preferences.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/camera_format.dart';
 import '../../../shared/widgets/pill.dart';
+import '../../monetization/monetization.dart';
 import '../camera_controller.dart';
 import '../camera_models.dart';
 import '../camera_state.dart';
@@ -27,12 +28,11 @@ class ZoomBar extends StatefulWidget {
   /// Marks shown under the slider: the widest zoom (if below 1×), 1×, then 2×, 3×, 5×, 10×
   /// where the camera reaches them.
   static List<double> marks(CameraInfo cam) => <double>{
-        if (cam.minZoom < 0.95) cam.minZoom,
-        1,
-        for (final z in [2.0, 3.0, 5.0, 10.0])
-          if (z <= cam.maxZoom + 1e-3) z,
-      }.toList()
-        ..sort();
+    if (cam.minZoom < 0.95) cam.minZoom,
+    1,
+    for (final z in [2.0, 3.0, 5.0, 10.0])
+      if (z <= cam.maxZoom + 1e-3) z,
+  }.toList()..sort();
 
   /// Snap distance on the 0..1 slider scale.
   static const snapDistance = 0.025;
@@ -322,6 +322,33 @@ class _ProControlsPanelState extends State<ProControlsPanel> {
 
   Widget _content(ProTab tab, CameraInfo cam, CameraSettings s, bool enabled) {
     final c = widget.controller;
+    final (entitlements, _) = Monetization.of(context);
+    if (!entitlements.manualControls && (tab == ProTab.iso || tab == ProTab.shutter || tab == ProTab.focus)) {
+      final what = switch (tab) {
+        ProTab.iso => 'Manual ISO',
+        ProTab.shutter => 'Manual shutter speed',
+        _ => 'Manual focus',
+      };
+      return Row(
+        key: const Key('manualLocked'),
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.lock_outline, size: 16, color: PoseCamColors.accent),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              '$what is part of PoseCam Pro',
+              style: const TextStyle(color: PoseCamColors.secondary, fontSize: 12),
+            ),
+          ),
+          TextButton(
+            key: const Key('manualSeePro'),
+            onPressed: () => showProSheet(context, reason: '$what is part of PoseCam Pro.'),
+            child: const Text('See Pro'),
+          ),
+        ],
+      );
+    }
     switch (tab) {
       case ProTab.ev:
         final r = cam.exposureCompensationRange!;
@@ -608,34 +635,40 @@ class CameraSettingsPanel extends StatelessWidget {
                 ),
                 Pill(
                   key: const Key('rawOn'),
-                  label: 'JPEG + DNG',
+                  label: Monetization.of(context).$1.raw ? 'JPEG + DNG' : 'JPEG + DNG · Pro',
                   selected: state.raw,
-                  onTap: state.canReconfigure ? () => _setRaw(true) : null,
+                  onTap: state.canReconfigure
+                      ? () => Monetization.of(context).$1.raw
+                            ? _setRaw(true)
+                            : showProSheet(context, reason: 'RAW (DNG) photos are part of PoseCam Pro.')
+                      : null,
                 ),
               ]),
-            if (cam != null) ...() {
-              final sizes = visibleResolutions(cam, state.aspect, configured);
-              return [
-                _row('Resolution', selected: sizes.indexWhere((c) => c.$1 == configured), [
-                  for (final (i, (size, hr)) in sizes.indexed)
-                    Pill(
-                      key: ValueKey('res_${size.width.toInt()}x${size.height.toInt()}'),
-                      label: '${CameraFormat.megapixels(size.width, size.height)}${hr ? ' HR' : ''}'
-                          '${i == 0 ? ' · Max' : ''}',
-                      selected: configured == size,
-                      onTap: state.canReconfigure ? () => controller.setStillSize(size) : null,
+            if (cam != null)
+              ...() {
+                final sizes = visibleResolutions(cam, state.aspect, configured);
+                return [
+                  _row('Resolution', selected: sizes.indexWhere((c) => c.$1 == configured), [
+                    for (final (i, (size, hr)) in sizes.indexed)
+                      Pill(
+                        key: ValueKey('res_${size.width.toInt()}x${size.height.toInt()}'),
+                        label:
+                            '${CameraFormat.megapixels(size.width, size.height)}${hr ? ' HR' : ''}'
+                            '${i == 0 ? ' · Max' : ''}',
+                        selected: configured == size,
+                        onTap: state.canReconfigure ? () => controller.setStillSize(size) : null,
+                      ),
+                  ]),
+                  const Padding(
+                    key: Key('resolutionNote'),
+                    padding: EdgeInsets.only(left: 78, bottom: 4),
+                    child: Text(
+                      'Max is the largest photo this camera offers to apps.',
+                      style: TextStyle(color: PoseCamColors.secondary, fontSize: 11),
                     ),
-                ]),
-                const Padding(
-                  key: Key('resolutionNote'),
-                  padding: EdgeInsets.only(left: 78, bottom: 4),
-                  child: Text(
-                    'Max is the largest photo this camera offers to apps.',
-                    style: TextStyle(color: PoseCamColors.secondary, fontSize: 11),
                   ),
-                ),
-              ];
-            }(),
+                ];
+              }(),
           ],
         ),
       ),
@@ -655,7 +688,9 @@ class CameraSettingsPanel extends StatelessWidget {
           width: 78,
           child: Text(title, style: const TextStyle(color: PoseCamColors.secondary, fontSize: 12)),
         ),
-        Expanded(child: _ChoiceRow(key: ValueKey('row_$title'), selected: selected, children: children)),
+        Expanded(
+          child: _ChoiceRow(key: ValueKey('row_$title'), selected: selected, children: children),
+        ),
       ],
     ),
   );

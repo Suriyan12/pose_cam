@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../core/preferences.dart';
+import '../monetization/ad_service.dart';
+import '../monetization/entitlements.dart';
+import '../monetization/monetization.dart';
 import '../../core/theme/app_theme.dart';
 import '../camera/camera_screen.dart';
 import '../camera/camera_service.dart';
@@ -125,7 +128,9 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final (entitlements, _) = Monetization.of(context);
     return Scaffold(
+      bottomNavigationBar: const SafeArea(top: false, child: AdBanner(placement: BannerPlacement.home)),
       body: SafeArea(
         // Fills the screen with the actions pinned to the bottom; scrolls instead of overflowing
         // on short screens.
@@ -191,44 +196,67 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     const Spacer(),
-                    if (_recent.isNotEmpty) ...[
-                      Text('RECENT REFERENCES', style: PoseCamText.label),
-                      const SizedBox(height: PoseCamSpace.s + 4),
-                      SizedBox(
-                        height: 96,
-                        child: ListView.separated(
-                          key: const Key('recentReferences'),
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _recent.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 10),
-                          itemBuilder: (context, i) {
-                            final ref = _recent[i];
-                            return Semantics(
-                              button: true,
-                              label: 'Use recent reference ${i + 1}',
-                              child: GestureDetector(
-                                key: ValueKey('recent_${ref.path}'),
-                                onTap: () => _previewAndShoot(ref),
-                                onLongPress: () => _confirmDelete(ref),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Image.file(
-                                    File(ref.path),
-                                    width: 96 * ref.aspectRatio.clamp(0.5, 1.5),
-                                    height: 96,
-                                    fit: BoxFit.cover,
-                                    cacheHeight: 288, // decode small thumbnails only
-                                    errorBuilder: (_, _, _) =>
-                                        const ColoredBox(color: PoseCamColors.surface, child: SizedBox(width: 72)),
+                    if (_recent.isNotEmpty)
+                      ...() {
+                        final shown = entitlements.isPro
+                            ? _recent
+                            : _recent.take(Entitlements.freeRecentReferences).toList();
+                        final hidden = _recent.length - shown.length;
+                        return [
+                          Text('RECENT REFERENCES', style: PoseCamText.label),
+                          const SizedBox(height: PoseCamSpace.s + 4),
+                          SizedBox(
+                            height: 96,
+                            child: ListView.separated(
+                              key: const Key('recentReferences'),
+                              scrollDirection: Axis.horizontal,
+                              itemCount: shown.length + (hidden > 0 ? 1 : 0),
+                              separatorBuilder: (_, _) => const SizedBox(width: 10),
+                              itemBuilder: (context, i) {
+                                if (i == shown.length) {
+                                  return SizedBox(
+                                    width: 72,
+                                    child: OutlinedButton(
+                                      key: const Key('moreRecentsPro'),
+                                      style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                                      onPressed: () => showProSheet(
+                                        context,
+                                        reason:
+                                            'The free version shows your ${Entitlements.freeRecentReferences} most recent '
+                                            'references. Pro keeps all of them.',
+                                      ),
+                                      child: Text('+$hidden\nPro', textAlign: TextAlign.center),
+                                    ),
+                                  );
+                                }
+                                final ref = shown[i];
+                                return Semantics(
+                                  button: true,
+                                  label: 'Use recent reference ${i + 1}',
+                                  child: GestureDetector(
+                                    key: ValueKey('recent_${ref.path}'),
+                                    onTap: () => _previewAndShoot(ref),
+                                    onLongPress: () => _confirmDelete(ref),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Image.file(
+                                        File(ref.path),
+                                        width: 96 * ref.aspectRatio.clamp(0.5, 1.5),
+                                        height: 96,
+                                        fit: BoxFit.cover,
+                                        cacheHeight: 288, // decode small thumbnails only
+                                        errorBuilder: (_, _, _) =>
+                                            const ColoredBox(color: PoseCamColors.surface, child: SizedBox(width: 72)),
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: PoseCamSpace.l),
-                    ],
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: PoseCamSpace.l),
+                        ];
+                      }(),
                     Padding(
                       padding: const EdgeInsets.only(right: PoseCamSpace.m),
                       child: Column(

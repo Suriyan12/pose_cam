@@ -1,9 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The only runtime permission PoseCam needs: opening the camera.
+    <!-- The only runtime permission PoseCam asks for: opening the camera.
          No storage permission: on API 29+ MediaStore inserts of the app's own photos and
-         the system photo picker require none. No INTERNET permission: the app is offline
-         (Flutter adds INTERNET to debug/profile builds only, for hot reload/DevTools). -->
+         the system photo picker require none. INTERNET (and the advertising ID) come from the
+         Google Mobile Ads SDK, used for ads in the free version; photos and camera frames never
+         leave the device. -->
     <uses-permission android:name="android.permission.CAMERA" />
 
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
@@ -39,6 +40,11 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- AdMob app ID (Google's sample ID unless posecam.admobAppId / POSECAM_ADMOB_APP_ID is
+             set at build time; see build.gradle.kts). -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
     </application>
     <!-- Used by the Flutter engine's ProcessTextPlugin (text selection actions). -->
     <queries>

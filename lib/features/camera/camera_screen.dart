@@ -10,6 +10,9 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/camera_format.dart';
 import '../gallery/gallery_screen.dart';
 import '../gallery/gallery_service.dart';
+import '../monetization/ad_service.dart';
+import '../monetization/entitlements.dart';
+import '../monetization/monetization.dart';
 import '../pose/pose_controller.dart';
 import '../pose/pose_service.dart';
 import '../pose/pose_widgets.dart';
@@ -54,9 +57,14 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
   late final CameraService _service = widget.service ?? CameraService();
   late final CameraController _controller = CameraController(
     _service,
-    raw: _prefs.raw,
+    raw: _wantsRaw,
     poseAnalysis: _wantsPoseAnalysis,
   );
+
+  /// Free/Pro state and ads (read without a dependency: usable from initState).
+  late final (Entitlements, AdService) _monetization = Monetization.read(context);
+  Entitlements get _entitlements => _monetization.$1;
+  bool _tookPhoto = false;
   late final PoseController? _pose = widget.reference == null
       ? null
       : PoseController(
@@ -66,6 +74,7 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
           poseService: widget.poseService ?? const PoseService(),
           enabled: _prefs.poseMatch,
           showSkeleton: _prefs.poseSkeleton,
+          startSession: _entitlements.tryStartPoseSession,
         );
   late final AppPreferences _prefs = widget.preferences ?? (AppPreferences()..init());
   late final OverlayController _overlay = OverlayController(opacity: _prefs.defaultOpacity);
@@ -86,6 +95,7 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
     WidgetsBinding.instance.addObserver(this);
     _notices = _controller.notices.listen(_showMessage);
     _prefs.addListener(_onPreferences);
+    _entitlements.addListener(_onPreferences);
     _controller.addListener(_onCameraState);
     _controller.initialize();
   }
@@ -103,7 +113,10 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
     WidgetsBinding.instance.removeObserver(this);
     _notices?.cancel();
     _prefs.removeListener(_onPreferences);
+    _entitlements.removeListener(_onPreferences);
     _controller.removeListener(_onCameraState);
+    // Full-screen ads only between visits, never while shooting.
+    _monetization.$2.onLeftCamera(tookPhoto: _tookPhoto);
     _pose?.dispose();
     _controller.dispose();
     _overlay.dispose();
@@ -158,13 +171,79 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
   /// Keeps the session in line with preferences (e.g. RAW turned on in Settings, or stored values
   /// arriving after startup).
   void _onPreferences() {
-    if (_controller.state.raw != _prefs.raw) _controller.setRaw(_prefs.raw);
+    if (_controller.state.raw != _wantsRaw) _controller.setRaw(_wantsRaw);
+    if (_entitlements.poseUnlimited) _pose?.unlock();
     if (_controller.state.poseAnalysis != _wantsPoseAnalysis) _controller.setPoseAnalysis(_wantsPoseAnalysis);
     _pose?.enabled = _prefs.poseMatch;
     _pose?.showSkeleton = _prefs.poseSkeleton;
   }
 
   bool get _wantsPoseAnalysis => widget.reference != null && _prefs.poseMatch;
+
+  /// RAW needs Pro; a stored "on" from before is ignored while on the free version.
+  bool get _wantsRaw => _prefs.raw && _entitlements.raw;
+
+  /// Today's free pose matches are used up: offer a rewarded ad or Pro.
+  Future<void> _unlockPose() async {
+    final ads = _monetization.$2;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: PoseCamColors.surface,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          key: const Key('poseUnlockSheet'),
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Pose match', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Text(
+                'You have used today\'s ${Entitlements.freePoseSessionsPerDay} free pose matches. Watch a short '
+                'video to use pose match for the next hour, or get PoseCam Pro for unlimited pose match.',
+                style: PoseCamText.caption,
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  key: const Key('poseWatchAd'),
+                  icon: const Icon(Icons.play_circle_outline),
+                  label: const Text('Watch a short video'),
+                  onPressed: () => Navigator.pop(context, 'ad'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  key: const Key('poseSeePro'),
+                  onPressed: () => Navigator.pop(context, 'pro'),
+                  child: const Text('See PoseCam Pro'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'pro') {
+      await showProSheet(context, reason: 'Unlimited pose match is part of PoseCam Pro.');
+    } else if (choice == 'ad') {
+      final earned = await ads.showRewarded();
+      if (!mounted) return;
+      if (earned) {
+        _entitlements.grantPoseUnlock();
+        _pose?.unlock();
+        _showMessage('Pose match unlocked for 1 hour.');
+      } else {
+        _showMessage('No video is available right now. Check your connection and try again.');
+      }
+    }
+  }
 
   /// Pose match follows the camera session (analysis stream present or not, preview aspect).
   void _onCameraState() {
@@ -202,6 +281,7 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
         r = await _controller.capture();
       }
       if (timer > 0) _blink();
+      _tookPhoto = true;
       final saved = r;
       messenger
         ..hideCurrentSnackBar()
@@ -346,7 +426,9 @@ class _CameraScreenState extends State<CameraScreen> with RouteAware, WidgetsBin
                       top: 8,
                       left: 0,
                       right: 0,
-                      child: IgnorePointer(child: Center(child: PoseMatchBadge(controller: _pose))),
+                      child: Center(
+                        child: PoseMatchBadge(controller: _pose, onLockedTap: _unlockPose),
+                      ),
                     ),
                   if (s.countdown != null) CountdownOverlay(seconds: s.countdown!),
                 ],

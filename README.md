@@ -1,10 +1,10 @@
 # PoseCam
 
-Offline Android camera for recreating reference photos: a transparent reference image
+Android camera for recreating reference photos: a transparent reference image
 is overlaid on a native Camera2 preview; captures come from the Camera2 still pipeline
 and never include the overlay.
 
-**Status:** Phase 11 complete (tested on a Samsung Galaxy S23 FE and the Android emulator).
+**Status:** Phase 12 complete (ads and free/Pro split, with Google's test ads); Phase 11 (tested on a Samsung Galaxy S23 FE and the Android emulator).
 
 ## Features
 
@@ -31,8 +31,15 @@ and never include the overlay.
   - self-timer, composition grids, capture aspect and resolution.
 - **Photos:** saved to `Pictures/PoseCam` through MediaStore with unique names and correct
   EXIF orientation. In-app viewing and deleting of PoseCam's own photos, plus a shortcut to the system gallery.
-- **Private by design:** no account, no network, no ads, no analytics. The only runtime
-  permission is `CAMERA`.
+- **Private photos:** no account and no analytics. Photos, reference images and camera frames
+  never leave the device; pose detection runs on the device. The only runtime permission is
+  `CAMERA`.
+- **Free with ads, or Pro:** the free version shows Google AdMob ads (banner on home and
+  gallery, at most one full-screen ad every 3 minutes after leaving the camera having taken a
+  photo, and an optional rewarded video). Never on the camera while shooting. Free includes
+  3 pose-match sessions a day (a rewarded video unlocks 1 hour more) and the 5 most recent
+  references. PoseCam Pro (subscription, Phase 13) removes ads and adds unlimited pose match,
+  manual ISO/shutter/focus, RAW and all recent references.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
 [docs/VERIFICATION.md](docs/VERIFICATION.md) (every claim with its test evidence) and
@@ -157,15 +164,32 @@ flutter drive --driver=test_driver/integration_test.dart --target=integration_te
 - `androidx.core` is pinned to 1.18.0: 1.19.x requires compileSdk 37 / AGP 9.1, newer
   than Flutter 3.44's template (AGP 9.0.1, compileSdk 36).
 
+## Ads (AdMob)
+
+- Builds use Google's **sample** AdMob IDs (test ads, no revenue) until real ones are passed:
+  ```
+  flutter build apk --release --split-per-abi -Pposecam.admobAppId=ca-app-pub-XXXX~YYYY \
+    --dart-define=POSECAM_AD_BANNER=ca-app-pub-XXXX/1 \
+    --dart-define=POSECAM_AD_INTERSTITIAL=ca-app-pub-XXXX/2 \
+    --dart-define=POSECAM_AD_REWARDED=ca-app-pub-XXXX/3
+  ```
+  The app ID can also come from the `POSECAM_ADMOB_APP_ID` environment variable; Gradle warns
+  when a release build still uses the sample app ID. Debug builds always use the sample unit IDs
+  (clicking your own live ads can get the AdMob account suspended).
+- Consent: Google's UMP consent form is shown at start where the law requires it (EEA, UK,
+  Switzerland); Settings shows "Ad privacy choices" there. The form's messages are configured in
+  the AdMob console (Privacy & messaging).
+- Pro users (or "Simulate Pro" in debug builds) make no ad requests and the SDK is not started.
+
 ## Permissions
 
-- **Runtime:** `CAMERA` only. No storage, location or microphone permission, and no
-  `INTERNET` in release builds.
-- **Added by the pose library:** `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE`,
-  declared by WorkManager, which Google's ML Kit uses for background housekeeping. They are
-  granted at install without a prompt and give no access to user data. ML Kit's `INTERNET` and
-  `ACCESS_NETWORK_STATE` are removed from release builds (`android/app/src/release/AndroidManifest.xml`),
-  so nothing can be sent.
+- **Runtime:** `CAMERA` only. No storage, location or microphone permission.
+- **For ads (free version):** `INTERNET`, `ACCESS_NETWORK_STATE`, `com.google.android.gms.permission.AD_ID`
+  and Android's ad-services permissions (`ACCESS_ADSERVICES_AD_ID`, `_ATTRIBUTION`, `_TOPICS`),
+  declared by the Google Mobile Ads SDK. Granted at install without a prompt. Users can reset or
+  delete their advertising ID in Android settings.
+- **Added by the pose library:** `WAKE_LOCK` and `FOREGROUND_SERVICE`, declared by WorkManager,
+  which Google's ML Kit uses for background housekeeping.
 - **Manifest:** release APKs also declare
   `com.posecam.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. AndroidX adds this automatically:
   it's a signature-level permission private to the app, users never see it, and it grants

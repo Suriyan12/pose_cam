@@ -29,6 +29,9 @@ enum PoseMatchStatus {
   /// The camera sees no person.
   noPerson,
 
+  /// Today's free pose-match sessions are used up (free version).
+  locked,
+
   /// Live score available in [PoseController.match].
   matching,
 }
@@ -47,6 +50,7 @@ class PoseController extends ChangeNotifier {
     this._poseService = const PoseService(),
     this._enabled = true,
     this._showSkeleton = true,
+    this.startSession,
   }) {
     _events = _camera.events.listen(_onEvent, onError: (Object e) => debugPrint('pose event error: $e'));
     _overlay.addListener(_recompute);
@@ -66,6 +70,12 @@ class PoseController extends ChangeNotifier {
   final PoseService _poseService;
   final ReferenceImage reference;
   StreamSubscription<CameraEvent>? _events;
+
+  /// Asked once per camera visit, when matching could start; false = locked (free version
+  /// with today's sessions used up). Null = always allowed.
+  final bool Function()? startSession;
+  bool _sessionStarted = false;
+  bool _locked = false;
 
   bool _enabled;
   bool _showSkeleton;
@@ -95,6 +105,7 @@ class PoseController extends ChangeNotifier {
     if (_loading || !_referenceLoaded && !_referenceFailed) return PoseMatchStatus.loadingReference;
     if (_referenceFailed) return PoseMatchStatus.referenceFailed;
     if (_referencePose == null || placedReference()?.torsoLength == null) return PoseMatchStatus.noReferencePose;
+    if (_locked) return PoseMatchStatus.locked;
     if (!_sessionHasAnalysis) return PoseMatchStatus.waitingForCamera;
     if (_match == null) return PoseMatchStatus.noPerson;
     return PoseMatchStatus.matching;
@@ -181,8 +192,24 @@ class PoseController extends ChangeNotifier {
     _notify();
   }
 
+  /// A rewarded ad was watched (or Pro bought): matching may run now.
+  void unlock() {
+    if (!_locked) return;
+    _locked = false;
+    _sessionStarted = true;
+    _syncDetection();
+    _notify();
+  }
+
+  void _maybeStartSession() {
+    if (_sessionStarted || _disposed || !_enabled || _referencePose == null) return;
+    _sessionStarted = true;
+    _locked = !(startSession?.call() ?? true);
+  }
+
   void _syncDetection() {
-    final want = !_disposed && _enabled && _sessionHasAnalysis && _referencePose != null;
+    _maybeStartSession();
+    final want = !_disposed && !_locked && _enabled && _sessionHasAnalysis && _referencePose != null;
     if (want == _detecting) return;
     _detecting = want;
     _camera.setPoseDetection(want).catchError((Object e) => debugPrint('setPoseDetection failed: $e'));

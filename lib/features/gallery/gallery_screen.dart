@@ -2,6 +2,9 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../monetization/ad_service.dart';
+import '../monetization/monetization.dart';
+
 import '../../core/theme/app_theme.dart';
 import 'gallery_service.dart';
 
@@ -80,6 +83,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Widget build(BuildContext context) {
     final items = _items;
     return Scaffold(
+      bottomNavigationBar: const SafeArea(top: false, child: AdBanner(placement: BannerPlacement.gallery)),
       appBar: AppBar(
         title: const Text('PoseCam photos'),
         actions: [

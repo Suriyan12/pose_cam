@@ -108,9 +108,12 @@ class _SkeletonPainter extends CustomPainter {
 /// "87% match" pill, with a hint ("Step back") when placement is off. Works at any overlay
 /// opacity, including 0% and hidden.
 class PoseMatchBadge extends StatelessWidget {
-  const PoseMatchBadge({super.key, required this.controller});
+  const PoseMatchBadge({super.key, required this.controller, this.onLockedTap});
 
   final PoseController controller;
+
+  /// Called when the user taps the badge while pose match is locked.
+  final VoidCallback? onLockedTap;
 
   @override
   Widget build(BuildContext context) {
@@ -125,10 +128,43 @@ class PoseMatchBadge extends StatelessWidget {
           PoseMatchStatus.noReferencePose => ('No pose found in reference', PoseCamColors.secondary),
           PoseMatchStatus.referenceFailed => ('Pose match unavailable', PoseCamColors.secondary),
           PoseMatchStatus.noPerson => ('No person in view', PoseCamColors.secondary),
+          PoseMatchStatus.locked => ('Unlock pose match', PoseCamColors.accent),
           PoseMatchStatus.matching => ('${score!.round()}% match', PoseColors.forScore(score / 100)),
         };
         if (text.isEmpty) return const SizedBox.shrink();
         final hint = status == PoseMatchStatus.matching ? controller.match?.hint : null;
+        if (status == PoseMatchStatus.locked) {
+          return Semantics(
+            button: true,
+            label: 'Unlock pose match',
+            child: GestureDetector(
+              key: const Key('poseUnlock'),
+              onTap: onLockedTap,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: PoseCamColors.scrim,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: color),
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.lock_open, size: 16, color: PoseCamColors.accent),
+                      SizedBox(width: 6),
+                      Text(
+                        'Unlock pose match',
+                        key: Key('poseMatchText'),
+                        style: TextStyle(color: PoseCamColors.accent, fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
         return Semantics(
           liveRegion: false,
           label: hint == null ? 'Pose $text' : 'Pose $text. ${hint.label}',

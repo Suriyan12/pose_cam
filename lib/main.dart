@@ -5,6 +5,9 @@ import 'core/navigation.dart';
 import 'core/preferences.dart';
 import 'core/theme/app_theme.dart';
 import 'features/home/home_screen.dart';
+import 'features/monetization/ad_service.dart';
+import 'features/monetization/entitlements.dart';
+import 'features/monetization/monetization.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,19 +24,29 @@ Future<void> main() async {
   );
   // Draw the first frame immediately; stored preferences arrive moments later and update the UI.
   final preferences = AppPreferences();
-  runApp(PoseCamApp(preferences: preferences));
+  final entitlements = Entitlements();
+  final ads = GoogleAdService();
+  runApp(PoseCamApp(preferences: preferences, entitlements: entitlements, ads: ads));
   preferences.init();
+  // Ads (and Google's consent form, where required) only for the free version.
+  entitlements.init().then((_) {
+    if (entitlements.showsAds) ads.initialize();
+  });
 }
 
 class PoseCamApp extends StatelessWidget {
-  const PoseCamApp({super.key, this.preferences});
+  const PoseCamApp({super.key, this.preferences, this.entitlements, this.ads});
 
   /// Loaded once at startup and shared by every screen (in-memory defaults when absent, e.g. tests).
   final AppPreferences? preferences;
 
+  /// Free/Pro state and ads; when absent (tests) everything is unlocked and there are no ads.
+  final Entitlements? entitlements;
+  final AdService? ads;
+
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    final app = MaterialApp(
       title: 'PoseCam',
       debugShowCheckedModeBanner: false,
       theme: PoseCamTheme.dark(),
@@ -41,5 +54,8 @@ class PoseCamApp extends StatelessWidget {
       navigatorObservers: [routeObserver],
       home: HomeScreen(preferences: preferences ?? AppPreferences.memory()),
     );
+    final e = entitlements;
+    if (e == null) return app;
+    return Monetization(entitlements: e, ads: ads ?? const NoAdService(), child: app);
   }
 }

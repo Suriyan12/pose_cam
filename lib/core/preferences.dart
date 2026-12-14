@@ -67,6 +67,7 @@ class AppPreferences extends ChangeNotifier {
     _prefs?.setBool('poseSkeleton', value);
     notifyListeners();
   }
+
   double _defaultOpacity = defaultOverlayOpacity;
 
   /// Overlay opacity a new reference starts with (0..1).

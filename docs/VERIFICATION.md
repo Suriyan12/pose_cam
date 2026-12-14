@@ -369,7 +369,7 @@ All three are covered by widget tests that fail on the previous code.
 | Never in the photo | Tested (S23 FE) | 4080×3060 photo taken with pose match running and inspected: no skeleton, badge or overlay. |
 | Full-size capture with the analysis stream | Tested (S23 FE, emulator) | 4080×3060 on the phone; the device test captures full-size on every emulator camera, and RAW + pose opens and captures. |
 | Turn off / skeleton toggle | Tested (widget) | Off: no analysis stream, badge or detection; turning on reopens with pose. Skeleton toggle hides it and is remembered. |
-| Offline | Checked | Release APK permissions (aapt2): CAMERA, WAKE_LOCK, RECEIVE_BOOT_COMPLETED, FOREGROUND_SERVICE, app-private receiver permission. No INTERNET or ACCESS_NETWORK_STATE. |
+| Offline | Checked (superseded in Phase 12) | Release APK permissions (aapt2): CAMERA, WAKE_LOCK, RECEIVE_BOOT_COMPLETED, FOREGROUND_SERVICE, app-private receiver permission. No INTERNET or ACCESS_NETWORK_STATE. Phase 12 adds INTERNET for ads. |
 | Device test suite on the S23 FE | **Not run** | `pose_device_test.dart` ran on the emulator only. |
 | Pose match on other phones, or with RAW on the phone | **Not tested** | |
 
@@ -391,3 +391,33 @@ All three are covered by widget tests that fail on the previous code.
 - Kotlin unit tests: 37/37 passed (5 new in `PoseMathTest`)
 - `pose_device_test.dart` on the emulator: 3/3 passed
 - APK size: arm64 34.4 MB (was 17.2 MB)
+
+## Phase 12 — Ads and free/Pro split (2026-12-14)
+
+Ads use Google's sample AdMob IDs (test ads, no revenue) until the real AdMob app and unit IDs
+are passed at build time (README, "Ads").
+
+| Item | Status | Evidence |
+|---|---|---|
+| Free: 3 pose-match sessions a day, reset next day | Tested (unit, widget) | Fake clock: 4th session refused, new day allows again. Widget: each camera visit with a reference uses one. |
+| Locked pose match → rewarded video unlocks 1 hour | Tested (widget, fake ads) | Locked badge, no detection; tap → sheet → watched video → detection starts, "unlocked for 1 hour"; no video available → stays locked with a message. Expiry after 1 hour (unit). |
+| Manual ISO/shutter/focus and RAW need Pro | Tested (widget) | Free: lock + Pro sheet, RAW preference not changed. Pro: no lock. |
+| Banners on home and gallery only; none for Pro | Tested (widget, fake ads) | Banner present on free home and gallery, removed when Pro turns on, never on the camera screen; banner only as tall as the ad. |
+| Full-screen ad pacing | Tested (unit, widget) | Only after a photo was taken in that camera visit, at most once per 3 minutes; Pro never triggers it. |
+| Free version shows 5 recent references | Tested (widget) | 7 stored → 5 shown + "+2 Pro" tile. |
+| Consent form (EEA/UK) and "Ad privacy choices" | Implemented; Settings entry tested with a fake | The UMP form itself needs the real AdMob app with a configured privacy message; not tested. |
+| Ads in the signed release build | Tested (emulator, Google test ads) | x86_64 release APK: SDK starts ("request is sent from a test device"), adaptive test banner on home, interstitial test ad after leaving the camera with a photo, closing it returns to PoseCam, no ads on the camera screen, no crash. |
+| Rewarded video on a device | **Not tested** | Covered by widget tests with a fake ad service only. |
+| Phone (S23 FE) | **Not tested** | Phone not connected this phase. |
+| Release permissions | Checked (aapt2) | CAMERA, INTERNET, ACCESS_NETWORK_STATE, AD_ID, ACCESS_ADSERVICES_AD_ID / _ATTRIBUTION / _TOPICS, WAKE_LOCK, FOREGROUND_SERVICE, app-private receiver permission. RECEIVE_BOOT_COMPLETED is no longer declared. Settings and README list them. |
+| Subscription purchase | **Not implemented** | Phase 13 (Google Play Billing). The Pro sheet says "coming soon". |
+
+### Problems found and fixed
+- **Home screen disappeared on the free version (widget test):** the banner was wrapped in a
+  `Center`, which takes all the height a bottom bar allows, leaving the page no room. The
+  banner is now only as tall as the ad, and a test checks it.
+
+### Automated test results
+- `flutter analyze`: no issues
+- `flutter test`: 159/159 passed (14 new in `monetization_test.dart`)
+- Release APK sizes: arm64 38.7 MB, armeabi-v7a 32.7 MB, x86_64 41.1 MB (arm64 was 34.4 MB)

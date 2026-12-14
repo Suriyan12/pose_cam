@@ -482,8 +482,8 @@ and threading, and splitting it would mean sharing all of that mutable state acr
 6. **Manual real-device checklist** — every row of the brief's §14 list, recorded in
    `docs/VERIFICATION.md` as *tested / implemented-not-tested / unsupported /
    not implemented*.
-7. **Offline check** — release manifest contains no `INTERNET` permission
-   (verified with `aapt2 dump permissions`); airplane-mode run on device.
+7. **Permission check** — release permissions listed with `aapt2 dump permissions` and
+   compared with the README; the app works fully in airplane mode (ads simply don't show).
 
 ---
 
@@ -493,11 +493,12 @@ and threading, and splitting it would mean sharing all of that mutable state acr
 |---|---|
 | `android.permission.CAMERA` | Required to open the camera. Requested at runtime when entering the camera screen. |
 
-That is the complete list for release builds. No storage permission: MediaStore
+That is the only runtime permission. No storage permission: MediaStore
 inserts of the app's own files and the system photo picker (which grants access only to the
 selected image) need none on API 29+.
-No `INTERNET`: Flutter's *debug and profile* manifests add it for hot reload /
-DevTools only; it is not in the release APK.
+Install-time permissions added by libraries: `INTERNET`, `ACCESS_NETWORK_STATE`, `AD_ID` and
+the ad-services permissions (Google Mobile Ads, Phase 12); `WAKE_LOCK` and `FOREGROUND_SERVICE`
+(WorkManager, used by ML Kit).
 
 ---
 
@@ -521,7 +522,29 @@ DevTools only; it is not in the release APK.
   The score and live landmarks are smoothed.
 - **Display:** badge and skeleton are Flutter layers over the preview, independent of overlay
   opacity/visibility, and never part of the capture pipeline.
-- **Release build notes:** ML Kit's usage-logging libraries declare INTERNET and
-  ACCESS_NETWORK_STATE; `src/release/AndroidManifest.xml` removes them. `proguard-rules.pro`
+- **Release build notes:** `proguard-rules.pro`
   keeps ML Kit's reflectively loaded classes and WorkManager's Room database (both broke under
   R8 and were found on the emulator and phone).
+
+---
+
+## Free version, Pro and ads (Phase 12)
+
+- **`Entitlements`** (`lib/features/monetization/entitlements.dart`, ChangeNotifier,
+  SharedPreferences): `isPro`; 3 pose-match sessions per calendar day (a session = one camera
+  visit where pose match starts, counted once the reference pose is found); a rewarded ad
+  unlocks pose match for 1 hour; free shows the 5 most recent references. Pro (bought in
+  Phase 13; "Simulate Pro" switch in debug builds) removes all limits and ads.
+- **`AdService`** (`ad_service.dart`): `GoogleAdService` runs the UMP consent flow
+  (`requestConsentInfoUpdate` → `loadAndShowConsentFormIfRequired`), starts `MobileAds` only if
+  `canRequestAds()`, and preloads one interstitial and one rewarded ad. Banners are large
+  anchored adaptive banners sized to the screen width. `InterstitialPacer`: a full-screen ad
+  only when leaving the camera after taking a photo, at most once per 3 minutes. `NoAdService`
+  for Pro and tests. Unit IDs from `--dart-define`, sample IDs by default and always in debug.
+- **`Monetization`** (`monetization.dart`): InheritedWidget above `MaterialApp`. Without it
+  (widget tests) everything is unlocked and there are no ads. `of()` hands Pro users a
+  `NoAdService`, so they never trigger an ad request.
+- **Placements:** banner as `bottomNavigationBar` of Home and Gallery. Nothing on the camera
+  screen except the rewarded video the user starts from the locked pose badge. Manual
+  ISO/shutter/focus tabs and RAW show a lock and the Pro sheet on the free version; a stored
+  RAW preference is ignored while free.
